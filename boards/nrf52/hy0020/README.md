@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 1, 0)` | `(0, 1, 0)` |
+| `BSP_VERSION` | `(0, 1, 1)` | `(0, 1, 1)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |

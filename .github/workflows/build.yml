@@ -12,6 +12,7 @@ on:
       - "scripts/merge_isp1807_swd.py"
       - "patches/micropython/nrf-uart-pin-selection.patch"
       - "patches/micropython/nrf-ble-central-gatt.patch"
+      - "patches/micropython/nrf-ble-scan-interrupt-cleanup.patch"
       - "patches/micropython/nrf-ble-raw-uuid.patch"
       - "patches/micropython/nrf-ble-declaration-handle.patch"
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
@@ -31,6 +32,7 @@ on:
       - "scripts/verify_isp1807_uf2.py"
       - "patches/micropython/nrf-uart-pin-selection.patch"
       - "patches/micropython/nrf-ble-central-gatt.patch"
+      - "patches/micropython/nrf-ble-scan-interrupt-cleanup.patch"
       - "patches/micropython/nrf-ble-raw-uuid.patch"
       - "patches/micropython/nrf-ble-declaration-handle.patch"
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
@@ -62,6 +64,8 @@ jobs:
           git apply ../patches/micropython/nrf-ble-raw-uuid.patch
           git apply --check ../patches/micropython/nrf-ble-declaration-handle.patch
           git apply ../patches/micropython/nrf-ble-declaration-handle.patch
+          git apply --check ../patches/micropython/nrf-ble-scan-interrupt-cleanup.patch
+          git apply ../patches/micropython/nrf-ble-scan-interrupt-cleanup.patch
           git apply --check ../patches/micropython/nrf-spi-i2c-resource-management.patch
           git apply ../patches/micropython/nrf-spi-i2c-resource-management.patch
 

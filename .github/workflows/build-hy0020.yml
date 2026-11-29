@@ -10,6 +10,7 @@ on:
       - "scripts/merge_hy0020_swd.py"
       - "patches/micropython/nrf-uart-pin-selection.patch"
       - "patches/micropython/nrf-ble-central-gatt.patch"
+      - "patches/micropython/nrf-ble-scan-interrupt-cleanup.patch"
       - "patches/micropython/nrf-ble-raw-uuid.patch"
       - "patches/micropython/nrf-ble-declaration-handle.patch"
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
@@ -28,6 +29,7 @@ on:
       - "scripts/merge_hy0020_swd.py"
       - "patches/micropython/nrf-uart-pin-selection.patch"
       - "patches/micropython/nrf-ble-central-gatt.patch"
+      - "patches/micropython/nrf-ble-scan-interrupt-cleanup.patch"
       - "patches/micropython/nrf-ble-raw-uuid.patch"
       - "patches/micropython/nrf-ble-declaration-handle.patch"
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
@@ -57,6 +59,8 @@ jobs:
           git apply ../patches/micropython/nrf-ble-central-gatt.patch
           git apply ../patches/micropython/nrf-ble-raw-uuid.patch
           git apply ../patches/micropython/nrf-ble-declaration-handle.patch
+          git apply --check ../patches/micropython/nrf-ble-scan-interrupt-cleanup.patch
+          git apply ../patches/micropython/nrf-ble-scan-interrupt-cleanup.patch
           git apply ../patches/micropython/nrf-early-uart-repl-select.patch
           git apply --check ../patches/micropython/nrf-hy0020-unhandled-errorlog.patch
           git apply ../patches/micropython/nrf-hy0020-unhandled-errorlog.patch

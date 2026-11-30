@@ -83,6 +83,19 @@ allocation in the deferred callback. Repeat after Ctrl+D soft reset. Also
 check BLE scan and scheduler coexistence, and compare flash/RAM usage against
 main before merging. These additional checks are manual.
 
+## HY0020 LightRTC example and smoke test
+
+Requires HY0020 BSP v0.3.0 or later; no wiring or test_config.py needed.
+Run `tests/common/light_rtc_example.py` for a basic usage example:
+initialize from Unix epoch seconds, read seconds or milliseconds, and
+optionally correct the clock with `set_time()`. The initial timestamp
+is a placeholder, not the current time.
+
+Use `tests/common/light_rtc_test.py` for assertion-based wraparound and
+elapsed-time checks. Call a getter or `update()` well within half the
+tick period, even when idle. Access the clock from one VM context only,
+not directly from an IRQ. Reinitialize after reset.
+
 ## Board notes
 - ISP1807: REPL uses native USB CDC, so hardware UART0 is available for tests.
   SHT31 example wiring previously tested: SCL=P0.26, SDA=P0.14.

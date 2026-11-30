@@ -53,6 +53,34 @@ The software-maintained `BSP_VERSION` is separate from the MicroPython
 interpreter version. `FIRMWARE_VARIANT` is selected at build time by the
 frozen manifest; it is not guessed from filesystem size or UICR.
 
+## LightRTC (BSP v0.3.0)
+
+The frozen `light_rtc` module provides a software Unix clock using RTC1
+via time.ticks_ms()/ticks_diff(). It requires an initial Unix timestamp
+from the application; it does not retain time across reset.
+
+```python
+from light_rtc import LightRTC
+
+rtc = LightRTC(1700000000, timer_id=4)  # example UTC timestamp
+try:
+    print(rtc.time())     # seconds
+    print(rtc.time_ms())  # milliseconds
+finally:
+    rtc.deinit()          # release Timer4
+```
+
+Omit timer_id for manual mode, calling update() or a getter within half
+the tick period. In automatic mode an exclusively reserved Timer (1..4,
+subject to board reservations) schedules VM updates every 10 seconds by
+default; update_period_ms may be 1..16000 (24-bit hardware counter).
+The Timer sets update cadence, not clock accuracy. Full scheduler queues
+are retried on the next period; long VM stalls can still lose elapsed
+time. Do not call methods from hardware IRQ or multiple VM contexts.
+deinit() releases the Timer and leaves the clock usable in manual mode.
+Use set_time(unix_seconds) for external time correction.
+See tests/common/light_rtc_example.py and light_rtc_test.py.
+
 ## UART pin assignments and boot modes
 
 Both firmware variants use the pads outside the DIP20 footprint for the

@@ -83,6 +83,21 @@ allocation in the deferred callback. Repeat after Ctrl+D soft reset. Also
 check BLE scan and scheduler coexistence, and compare flash/RAM usage against
 main before merging. These additional checks are manual.
 
+## HY0020 LightRTC example and smoke test
+
+Requires HY0020 BSP v0.3.0 or later and unused Timer4; no wiring or
+test_config.py needed. Run `tests/common/light_rtc_example.py` for automatic
+updates every 10 seconds, Unix seconds/milliseconds, optional set_time()
+and Timer cleanup with deinit(). The initial timestamp is a placeholder.
+
+Run `tests/common/light_rtc_test.py` for manual wraparound, elapsed-time,
+automatic updates across simulated wraps without getters, time correction,
+duplicate ownership, deinit and Timer reuse. Automatic mode is optional:
+omit timer_id for manual updates. The Timer is exclusively owned by the
+application while in use; the driver does not detect other Timer users.
+The VM must service callbacks within half the tick period even in automatic
+mode. No direct IRQ access, concurrent callers or persistence after reset.
+
 ## Board notes
 - ISP1807: REPL uses native USB CDC, so hardware UART0 is available for tests.
   SHT31 example wiring previously tested: SCL=P0.26, SDA=P0.14.

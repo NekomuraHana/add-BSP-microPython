@@ -1,0 +1,78 @@
+diff --git a/ports/nrf/modules/ubluepy/ubluepy_scanner.c b/ports/nrf/modules/ubluepy/ubluepy_scanner.c
+--- a/ports/nrf/modules/ubluepy/ubluepy_scanner.c
++++ b/ports/nrf/modules/ubluepy/ubluepy_scanner.c
+@@ -26,7 +26,8 @@
+ 
+ #include <string.h>
+ #include "py/mphal.h"
+-#include "py/runtime.h"
++#include "py/runtime.h"
++#include "py/nlr.h"
+ #include "py/objstr.h"
+ #include "py/objlist.h"
+ 
+@@ -91,16 +92,19 @@
+ 
+     self->adv_reports = mp_obj_new_list(0, NULL);
+ 
+-    ble_drv_adv_report_handler_set(MP_OBJ_FROM_PTR(self), adv_event_handler);
+-
+-    // start
+-    ble_drv_scan_start(false);
+-
+-    // sleep
+-    mp_hal_delay_ms(timeout);
+-
+-    // stop
+-    ble_drv_scan_stop();
++    nlr_buf_t nlr;
++    if (nlr_push(&nlr) == 0) {
++        ble_drv_adv_report_handler_set(MP_OBJ_FROM_PTR(self), adv_event_handler);
++        ble_drv_scan_start(false);
++        mp_hal_delay_ms(timeout);
++        nlr_pop();
++    } else {
++        // Stop the radio and detach the observer before propagating the exception.
++        ble_drv_scan_stop();
++        nlr_jump(nlr.ret_val);
++    }
++
++    ble_drv_scan_stop();
+ 
+     return self->adv_reports;
+ }
+diff --git a/ports/nrf/drivers/bluetooth/ble_drv.c b/ports/nrf/drivers/bluetooth/ble_drv.c
+--- a/ports/nrf/drivers/bluetooth/ble_drv.c
++++ b/ports/nrf/drivers/bluetooth/ble_drv.c
+@@ -811,9 +811,12 @@
+     }
+ }
+ 
+-void ble_drv_scan_stop(void) {
+-    sd_ble_gap_scan_stop();
+-}
++void ble_drv_scan_stop(void) {
++    // Disable dispatch first: a queued report must not restart scanning.
++    adv_event_handler = NULL;
++    mp_adv_observer = MP_OBJ_NULL;
++    (void)sd_ble_gap_scan_stop();
++}
+ 
+ void ble_drv_connect(uint8_t * p_addr, uint8_t addr_type) {
+     SD_TEST_OR_ENABLE();
+@@ -1030,10 +1033,11 @@
+                 .p_data       = p_ble_evt->evt.gap_evt.params.adv_report.data.p_data,
+ //              .adv_type     =
+             };
+-            // TODO: Fix unsafe callback to possible undefined callback...
+-            adv_event_handler(mp_adv_observer,
+-                              p_ble_evt->header.evt_id,
+-                              &adv_data);
++            if (adv_event_handler != NULL) {
++                adv_event_handler(mp_adv_observer,
++                                  p_ble_evt->header.evt_id,
++                                  &adv_data);
++            }
+             break;
+ 
+         case BLE_GAP_EVT_CONN_PARAM_UPDATE_REQUEST:

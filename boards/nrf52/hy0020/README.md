@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.3.0` (choose the actual release version
+succeed. For example, `HY0020-V0.4.0` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 3, 0)` | `(0, 3, 0)` |
+| `BSP_VERSION` | `(0, 4, 0)` | `(0, 4, 0)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -81,7 +81,7 @@ deinit() releases the Timer and leaves the clock usable in manual mode.
 Use set_time(unix_seconds) for external time correction.
 See tests/common/light_rtc_example.py and light_rtc_test.py.
 
-## SPI microSD (FAT32)
+## SPI microSD (FAT32, BSP v0.4.0)
 
 Both HY0020 firmware variants include FAT VFS and frozen `sdcard.py` from
 micropython-lib, pinned to commit

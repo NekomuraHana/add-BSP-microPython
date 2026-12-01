@@ -123,6 +123,11 @@ finally:
         spi.deinit()
 ```
 
+For a runnable application example, see `tests/common/sdcard_spi_example.py`.
+It appends three sample log records, flushes them, streams the file contents,
+and unmounts the card before releasing SPI. Adjust the GPIO constants for
+actual wiring. The timestamps are monotonic ticks, not Unix time.
+
 Never format an existing card automatically when mounting fails. Close files
 and unmount before removing the card. Test with `tests/common/sdcard_spi_test.py`
 and compare firmware size and heap against main. Frozen bytecode saves writable

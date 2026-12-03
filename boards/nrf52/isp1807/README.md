@@ -354,3 +354,26 @@ for entry in Scanner().scan(250):
 ```
 
 Manual verification: `tests/common/ble_raw_scan_data.py`.
+
+## HEX conversion
+
+The nRF52840 EXTRA_FEATURES level already enables the HEX conversion APIs.
+The built-in and binascii HEX APIs share the same C conversion engines
+(`mp_obj_bytes_hex` and `mp_obj_bytes_fromhex`); the wrappers differ in
+return type for encoding (str versus bytes).
+
+For ordinary hexadecimal conversion, prefer the built-in APIs:
+
+```python
+data = b"\x02\x01\x06"
+print(data.hex())                 # 020106
+print(bytes.fromhex("020106"))   # original bytes
+```
+
+Do not import `binascii` solely for ordinary HEX conversion. Import it when
+other functionality such as Base64 is needed. The HEX compatibility APIs
+remain available for existing code or when a bytes-form HEX result is
+specifically required. Avoiding import is a usage recommendation, not
+removal of the compiled C module or a quantified SRAM saving.
+
+Manual verification: `tests/common/hex_conversion_test.py`.

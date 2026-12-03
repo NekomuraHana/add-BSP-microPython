@@ -1,0 +1,26 @@
+diff --git a/ports/nrf/modules/ubluepy/ubluepy_scan_entry.c b/ports/nrf/modules/ubluepy/ubluepy_scan_entry.c
+--- a/ports/nrf/modules/ubluepy/ubluepy_scan_entry.c
++++ b/ports/nrf/modules/ubluepy/ubluepy_scan_entry.c
+@@ -111,9 +111,22 @@
+ }
+ static MP_DEFINE_CONST_FUN_OBJ_1(ubluepy_scan_entry_get_scan_data_obj, scan_entry_get_scan_data);
+ 
++/// Return a byte-for-byte snapshot of the received advertising payload.
++static mp_obj_t scan_entry_get_raw_scan_data(mp_obj_t self_in) {
++    ubluepy_scan_entry_obj_t *self = MP_OBJ_TO_PTR(self_in);
++    mp_buffer_info_t bufinfo;
++    mp_get_buffer_raise(self->data, &bufinfo, MP_BUFFER_READ);
++    if (bufinfo.len == 0) {
++        return mp_obj_new_bytes((const byte *)"", 0);
++    }
++    return mp_obj_new_bytes(bufinfo.buf, bufinfo.len);
++}
++static MP_DEFINE_CONST_FUN_OBJ_1(ubluepy_scan_entry_get_raw_scan_data_obj, scan_entry_get_raw_scan_data);
++
+ static const mp_rom_map_elem_t ubluepy_scan_entry_locals_dict_table[] = {
+     { MP_ROM_QSTR(MP_QSTR_addr),        MP_ROM_PTR(&bluepy_scan_entry_get_addr_obj) },
+     { MP_ROM_QSTR(MP_QSTR_addr_type),   MP_ROM_PTR(&bluepy_scan_entry_get_addr_type_obj) },
+     { MP_ROM_QSTR(MP_QSTR_rssi),        MP_ROM_PTR(&bluepy_scan_entry_get_rssi_obj) },
+     { MP_ROM_QSTR(MP_QSTR_getScanData), MP_ROM_PTR(&ubluepy_scan_entry_get_scan_data_obj) },
++    { MP_ROM_QSTR(MP_QSTR_getRawScanData), MP_ROM_PTR(&ubluepy_scan_entry_get_raw_scan_data_obj) },
+ };

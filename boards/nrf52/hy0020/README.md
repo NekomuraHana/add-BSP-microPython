@@ -431,3 +431,25 @@ specifically required. Avoiding import is a usage recommendation, not
 removal of the compiled C module or a quantified SRAM saving.
 
 Manual verification: `tests/common/hex_conversion_test.py`.
+
+## Native JSON support
+
+The HY0020 BSP enables `MICROPY_PY_JSON` individually while retaining
+BASIC_FEATURES. Use the built-in C-backed `json` module rather than adding
+a Python JSON implementation. For example, a BLE log record can be encoded
+as one compact JSON line:
+
+```python
+import json
+
+record = {"rssi": -65, "data": b"\x02\x01\x06".hex()}
+line = json.dumps(record, separators=(",", ":"))
+print(line)
+```
+
+Use `json.loads()` to decode a string, or `json.dump()` / `json.load()`
+for compatible streams. JSON does not directly represent arbitrary raw bytes;
+convert them to a HEX string or another explicit representation first.
+The module is not automatically imported or used at boot.
+
+Manual verification: `tests/common/json_test.py`.

@@ -338,3 +338,19 @@ Request to value handle 25 sent `isp1807-test`. The peer UART TX wired to
 ISP1807 P0.07 returned exactly `isp1807-test` and the test printed
 `RESULT: PASS`. This confirms the Central GATT Read and Write paths and the
 BLE-to-UART bridge. CCCD discovery / Notify remains unverified.
+
+## Raw BLE advertising data
+
+`ScanEntry.getRawScanData()` returns an immutable `bytes` snapshot of the
+received advertising payload (including AD length and type bytes), without
+parsing or reconstructing it. Empty payloads return `b""`.
+The existing `getScanData()` remains unchanged. This is the SoftDevice
+report payload, not the complete radio PDU, header or CRC.
+
+```python
+from ubluepy import Scanner
+for entry in Scanner().scan(250):
+    print(entry.addr(), entry.rssi(), entry.getRawScanData())
+```
+
+Manual verification: `tests/common/ble_raw_scan_data.py`.

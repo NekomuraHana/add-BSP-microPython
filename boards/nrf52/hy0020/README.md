@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.5.0` (choose the actual release version
+succeed. For example, `HY0020-V0.6.0` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 5, 0)` | `(0, 5, 0)` |
+| `BSP_VERSION` | `(0, 6, 0)` | `(0, 6, 0)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -408,3 +408,48 @@ for entry in Scanner().scan(250):
 ```
 
 Manual verification: `tests/common/ble_raw_scan_data.py`.
+
+## HEX conversion (BSP v0.6.0)
+
+The BSP enables `MICROPY_PY_BUILTINS_BYTES_HEX` individually, keeping the nRF52832 BASIC_FEATURES level.
+The built-in and binascii HEX APIs share the same C conversion engines
+(`mp_obj_bytes_hex` and `mp_obj_bytes_fromhex`); the wrappers differ in
+return type for encoding (str versus bytes).
+
+For ordinary hexadecimal conversion, prefer the built-in APIs:
+
+```python
+data = b"\x02\x01\x06"
+print(data.hex())                 # 020106
+print(bytes.fromhex("020106"))   # original bytes
+```
+
+Do not import `binascii` solely for ordinary HEX conversion. Import it when
+other functionality such as Base64 is needed. The HEX compatibility APIs
+remain available for existing code or when a bytes-form HEX result is
+specifically required. Avoiding import is a usage recommendation, not
+removal of the compiled C module or a quantified SRAM saving.
+
+Manual verification: `tests/common/hex_conversion_test.py`.
+
+## Native JSON support (BSP v0.6.0)
+
+The HY0020 BSP enables `MICROPY_PY_JSON` individually while retaining
+BASIC_FEATURES. Use the built-in C-backed `json` module rather than adding
+a Python JSON implementation. For example, a BLE log record can be encoded
+as one compact JSON line:
+
+```python
+import json
+
+record = {"rssi": -65, "data": b"\x02\x01\x06".hex()}
+line = json.dumps(record, separators=(",", ":"))
+print(line)
+```
+
+Use `json.loads()` to decode a string, or `json.dump()` / `json.load()`
+for compatible streams. JSON does not directly represent arbitrary raw bytes;
+convert them to a HEX string or another explicit representation first.
+The module is not automatically imported or used at boot.
+
+Manual verification: `tests/common/json_test.py`.

@@ -1,7 +1,11 @@
 """Run on HY0020 or ISP1807 with a nearby advertising BLE device."""
 from ubluepy import Scanner
-import binascii
 import gc
+
+
+def to_hex(data):
+    return "".join("%02x" % value for value in data)
+
 
 scanner = Scanner()
 checked = 0
@@ -26,18 +30,18 @@ for attempt in range(4):
                 assert item[0] == pair[0]
                 assert bytes(item[2]) == pair[1]
             assert entry.getRawScanData() == raw
-            print(entry.addr(), entry.rssi(), binascii.hexlify(raw))
+            print(entry.addr(), entry.rssi(), to_hex(raw))
             checked += 1
             if checked == 1:
                 saved = raw
-                saved_hex = binascii.hexlify(raw)
+                saved_hex = to_hex(raw)
             del parsed
         del raw, expected
     del entries
     gc.collect()
 
 if checked:
-    assert binascii.hexlify(saved) == saved_hex
+    assert to_hex(saved) == saved_hex
     print("RESULT: PASS", checked)
 else:
     print("RESULT: INCONCLUSIVE (no complete non-empty advertisement)")

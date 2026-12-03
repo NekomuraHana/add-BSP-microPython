@@ -336,3 +336,19 @@ This change does not modify unhandled-exception logging, `print()` routing,
 or application-mode execution beyond the existing UART handoff. Those
 management-mode design questions remain tracked in Issue #25. NFC remains
 a separate future consideration in Issue #24.
+
+## Raw BLE advertising data
+
+`ScanEntry.getRawScanData()` returns an immutable `bytes` snapshot of the
+received advertising payload (including AD length and type bytes), without
+parsing or reconstructing it. Empty payloads return `b""`.
+The existing `getScanData()` remains unchanged. This is the SoftDevice
+report payload, not the complete radio PDU, header or CRC.
+
+```python
+from ubluepy import Scanner
+for entry in Scanner().scan(250):
+    print(entry.addr(), entry.rssi(), entry.getRawScanData())
+```
+
+Manual verification: `tests/common/ble_raw_scan_data.py`.

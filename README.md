@@ -40,3 +40,9 @@ micropython/ports/nrf/build-ISP1807_LR-s140/
 ├─ firmware.bin
 └─ firmware.elf
 ```
+
+## BLE raw advertising data
+
+HY0020 / ISP1807 の `ubluepy.Scanner.scan(timeout_ms)` が返す各 ScanEntry に
+`getRawScanData()` を追加。SoftDevice から受信した広告ペイロードを AD Length / Type / Value を含む未加工の `bytes` として返します。`getScanData()` は従来どおりです。無線 PDU ヘッダや CRC は含みません。
+実機確認: `tests/common/ble_raw_scan_data.py`。

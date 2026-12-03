@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.3.0` (choose the actual release version
+succeed. For example, `HY0020-V0.5.0` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 3, 0)` | `(0, 3, 0)` |
+| `BSP_VERSION` | `(0, 5, 0)` | `(0, 5, 0)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -80,6 +80,62 @@ time. Do not call methods from hardware IRQ or multiple VM contexts.
 deinit() releases the Timer and leaves the clock usable in manual mode.
 Use set_time(unix_seconds) for external time correction.
 See tests/common/light_rtc_example.py and light_rtc_test.py.
+
+## SPI microSD (FAT32, BSP v0.4.0)
+
+Both HY0020 firmware variants include FAT VFS and frozen `sdcard.py` from
+micropython-lib, pinned to commit
+[7563a4d](https://github.com/micropython/micropython-lib/tree/7563a4dbada186fa434e5001cdd14590c3ad4f09/micropython/drivers/storage/sdcard).
+The driver license is in LICENSE.sdcard. Internal flash remains LittleFS2;
+no partition boundaries or startup mount logic are changed. SD initialization
+and mounting are application-controlled, not part of boot.
+
+Use a 3.3 V SPI-compatible card interface and an existing FAT32-formatted
+test card (8–32 GB recommended). Example SPI1 wiring follows the existing
+sensor test: SCK=P0.05, MOSI=P0.04, MISO=P0.02, CS=P0.03. Adapt to actual wiring.
+Use an external pull-up on CS and suitable card signal pull-ups and supply
+decoupling. Do not use a 5 V logic interface directly.
+
+```python
+from machine import Pin, SPI
+from sdcard import SDCard
+import time
+import vfs
+
+cs = Pin("P0_03", Pin.OUT, value=1)
+spi = SPI(1, baudrate=125000, polarity=0, phase=0,
+          sck=Pin("P0_05"), mosi=Pin("P0_04"), miso=Pin("P0_02"))
+mounted = False
+try:
+    time.sleep_ms(50)
+    sd = SDCard(spi, cs, baudrate=1000000)
+    vfs.mount(vfs.VfsFat(sd), "/sd")
+    mounted = True
+    with open("/sd/example.txt", "a") as f:
+        f.write("HY0020 SD test\n")
+        f.flush()
+finally:
+    try:
+        if mounted:
+            vfs.umount("/sd")
+    finally:
+        cs.value(1)
+        spi.deinit()
+```
+
+For a runnable application example, see `tests/common/sdcard_spi_example.py`.
+It appends three sample log records, flushes them, streams the file contents,
+and unmounts the card before releasing SPI. Adjust the GPIO constants for
+actual wiring. The timestamps are monotonic ticks, not Unix time.
+
+Never format an existing card automatically when mounting fails. Close files
+and unmount before removing the card. Test with `tests/common/sdcard_spi_test.py`
+and compare firmware size and heap against main. Frozen bytecode saves writable
+filesystem space and import/compilation RAM, but uses application flash; it
+does not guarantee faster SPI or file writes. The upstream driver currently
+has unbounded write-busy polling and does not raise on every rejected write
+token; fault recovery and bounded writes need separate validation/hardening
+before unattended use. JSON support is not changed by this storage feature.
 
 ## UART pin assignments and boot modes
 
@@ -337,7 +393,7 @@ or application-mode execution beyond the existing UART handoff. Those
 management-mode design questions remain tracked in Issue #25. NFC remains
 a separate future consideration in Issue #24.
 
-## Raw BLE advertising data
+## Raw BLE advertising data (BSP v0.5.0)
 
 `ScanEntry.getRawScanData()` returns an immutable `bytes` snapshot of the
 received advertising payload (including AD length and type bytes), without

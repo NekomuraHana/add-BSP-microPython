@@ -133,3 +133,11 @@ For before/after firmware heap comparison, use a fresh REPL with the same
 boot configuration and run `import gc; gc.collect(); print(gc.mem_free())`
 before loading the test. Compare flash sizes for identical build variants.
 The heap printed by the test itself is diagnostic, not a boot heap baseline.
+
+## JSON smoke test
+
+Run `tests/common/json_test.py` on HY0020 DFU and standalone firmware
+and ISP1807. No external wiring or storage writes are required. The test
+checks dumps/loads, dump/load via StringIO, escaping, compact separators,
+invalid input and a representative BLE log record. Expect `RESULT: PASS`.
+The reported heap delta is diagnostic, not the firmware's boot heap delta.

@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.4.0` (choose the actual release version
+succeed. For example, `HY0020-V0.5.0` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 4, 0)` | `(0, 4, 0)` |
+| `BSP_VERSION` | `(0, 5, 0)` | `(0, 5, 0)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -392,3 +392,19 @@ This change does not modify unhandled-exception logging, `print()` routing,
 or application-mode execution beyond the existing UART handoff. Those
 management-mode design questions remain tracked in Issue #25. NFC remains
 a separate future consideration in Issue #24.
+
+## Raw BLE advertising data (BSP v0.5.0)
+
+`ScanEntry.getRawScanData()` returns an immutable `bytes` snapshot of the
+received advertising payload (including AD length and type bytes), without
+parsing or reconstructing it. Empty payloads return `b""`.
+The existing `getScanData()` remains unchanged. This is the SoftDevice
+report payload, not the complete radio PDU, header or CRC.
+
+```python
+from ubluepy import Scanner
+for entry in Scanner().scan(250):
+    print(entry.addr(), entry.rssi(), entry.getRawScanData())
+```
+
+Manual verification: `tests/common/ble_raw_scan_data.py`.

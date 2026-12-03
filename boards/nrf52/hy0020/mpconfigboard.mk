@@ -19,6 +19,8 @@ endif
 NRF_DEFINES += -DNRF52832_XXAA
 
 MICROPY_VFS_LFS2 = 1
+# External SD cards use FAT; internal flash remains LFS2.
+MICROPY_VFS_FAT = 1
 
 # Mount internal flash at /; the REPL-mode selector is P0.12 for DFU builds
 # and P0.20 for standalone builds (selected at compile time).

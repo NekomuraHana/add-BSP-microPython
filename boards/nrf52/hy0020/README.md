@@ -454,13 +454,21 @@ The module is not automatically imported or used at boot.
 
 Manual verification: `tests/common/json_test.py`.
 
-### Experimental NFC SWD variant (issue #24)
+### Experimental NFC variants (issue #24)
 
-The normal DFU and SWD artifacts remain GPIO builds. CI also produces
-`fdk-hy0020-micropython-nfc-swd` (standalone only). Connect a suitable tuned
-13.56 MHz antenna to P0.09/P0.10. Switching between GPIO and NFC requires
-erasing UICR and reprogramming with SWD; back up the filesystem first. An
-all-ones UICR record does not restore cleared bits by itself.
+The normal DFU and SWD artifacts remain unchanged. CI also produces:
+
+- `firmware-nfc-dfu.zip`: application-only serial DFU, retaining the Adafruit
+  bootloader and the normal DFU filesystem layout.
+- `fdk-hy0020-micropython-nfc-swd`: bootloader-free standalone SWD image.
+
+DFU does not modify UICR.NFCPINS. NFC requires bit 0 to be 1; if it is
+already cleared for GPIO, `nfc.start()` raises a ValueError. Restoring that
+bit requires erasing UICR and reprogramming via SWD, including restoring the
+bootloader if serial DFU is needed. Back up the filesystem and settings first.
+An all-ones UICR record does not restore cleared bits by itself. Confirm NFC
+pin configuration before connecting a suitable tuned 13.56 MHz antenna to
+P0.09/P0.10; never connect the antenna in GPIO mode.
 
 The native `nfc` module serves a read-only NFC Forum Type 2 memory image
 (144 bytes data area, max 141 bytes raw NDEF). It uses MicroPython's pinned

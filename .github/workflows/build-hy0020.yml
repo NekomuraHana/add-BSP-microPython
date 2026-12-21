@@ -260,6 +260,36 @@ jobs:
             micropython/ports/nrf/build-HY0020-s132-nfc/hy0020-s132-micropython-nfc-swd.hex
           if-no-files-found: error
 
+      - name: Build experimental HY0020 NFC DFU firmware
+        working-directory: micropython
+        run: |
+          make -C ports/nrf BOARD=HY0020 SD=s132 HY0020_NFC=1 \
+            BUILD=build-HY0020-s132-nfc-dfu -j$(nproc)
+          arm-none-eabi-size ports/nrf/build-HY0020-s132-nfc-dfu/firmware.elf
+
+      - name: Verify NFC DFU application and create package
+        run: |
+          python3 - <<'PY'
+          from intelhex import IntelHex
+          image = IntelHex("micropython/ports/nrf/build-HY0020-s132-nfc-dfu/firmware.hex")
+          addresses = image.addresses()
+          if not addresses or min(addresses) != 0x26000 or max(addresses) >= 0x64000:
+              raise SystemExit("NFC DFU app must fit 0x26000..0x63FFF without UICR records")
+          print(f"NFC DFU application: 0x{min(addresses):05X}-0x{max(addresses):05X}")
+          PY
+          adafruit-nrfutil dfu genpkg \
+            --dev-type 0x0052 \
+            --sd-req 0x00B7 \
+            --application micropython/ports/nrf/build-HY0020-s132-nfc-dfu/firmware.hex \
+            micropython/ports/nrf/build-HY0020-s132-nfc-dfu/firmware-nfc-dfu.zip
+
+      - name: Upload experimental NFC DFU ZIP (direct download)
+        uses: actions/upload-artifact@v7
+        with:
+          path: micropython/ports/nrf/build-HY0020-s132-nfc-dfu/firmware-nfc-dfu.zip
+          archive: false
+          if-no-files-found: error
+
       # Package the exact verified build outputs; also exercise packaging in PR CI.
       - name: Prepare release binaries
         run: |

@@ -36,6 +36,9 @@ ifneq ($(SD),s132)
 $(error HY0020_NFC requires SD=s132)
 endif
 NRF_DEFINES += -DHY0020_NFC=1 -DNRFX_NFCT_ENABLED=1 -DNRFX_NFCT_CONFIG_TIMER_INSTANCE_ID=4
+# nrfx_nfct uses NRFX_TIMER_DEFAULT_CONFIG before overriding its priority.
+# Match the nRF port's application IRQ priority (6, allowed by S132).
+NRF_DEFINES += -DNRFX_TIMER_DEFAULT_CONFIG_IRQ_PRIORITY=6
 SRC_C += $(BOARD_DIR)/nfc/modnfc.c
 SRC_NRFX += lib/nrfx/drivers/src/nrfx_nfct.c
 endif

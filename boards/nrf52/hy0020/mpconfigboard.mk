@@ -26,12 +26,9 @@ MICROPY_VFS_FAT = 1
 # and P0.20 for standalone builds (selected at compile time).
 FROZEN_MANIFEST ?= $(BOARD_DIR)/manifest.py
 
-# Experimental NFC image, opt-in and standalone only.
+# Experimental NFC image, opt-in for both DFU and standalone.
 HY0020_NFC ?= 0
 ifeq ($(HY0020_NFC),1)
-ifneq ($(HY0020_NO_BOOTLOADER),1)
-$(error HY0020_NFC requires HY0020_NO_BOOTLOADER=1)
-endif
 ifneq ($(SD),s132)
 $(error HY0020_NFC requires SD=s132)
 endif

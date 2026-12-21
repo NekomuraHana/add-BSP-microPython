@@ -25,3 +25,17 @@ MICROPY_VFS_FAT = 1
 # Mount internal flash at /; the REPL-mode selector is P0.12 for DFU builds
 # and P0.20 for standalone builds (selected at compile time).
 FROZEN_MANIFEST ?= $(BOARD_DIR)/manifest.py
+
+# Experimental NFC image, opt-in and standalone only.
+HY0020_NFC ?= 0
+ifeq ($(HY0020_NFC),1)
+ifneq ($(HY0020_NO_BOOTLOADER),1)
+$(error HY0020_NFC requires HY0020_NO_BOOTLOADER=1)
+endif
+ifneq ($(SD),s132)
+$(error HY0020_NFC requires SD=s132)
+endif
+NRF_DEFINES += -DHY0020_NFC=1 -DNRFX_NFCT_ENABLED=1 -DNRFX_NFCT_CONFIG_TIMER_INSTANCE_ID=4
+SRC_C += $(BOARD_DIR)/nfc/modnfc.c
+SRC_NRFX += lib/nrfx/drivers/src/nrfx_nfct.c
+endif

@@ -453,3 +453,37 @@ convert them to a HEX string or another explicit representation first.
 The module is not automatically imported or used at boot.
 
 Manual verification: `tests/common/json_test.py`.
+
+### Experimental NFC SWD variant (issue #24)
+
+The normal DFU and SWD artifacts remain GPIO builds. CI also produces
+`fdk-hy0020-micropython-nfc-swd` (standalone only). Connect a suitable tuned
+13.56 MHz antenna to P0.09/P0.10. Switching between GPIO and NFC requires
+erasing UICR and reprogramming with SWD; back up the filesystem first. An
+all-ones UICR record does not restore cleared bits by itself.
+
+The native `nfc` module serves a read-only NFC Forum Type 2 memory image
+(144 bytes data area, max 141 bytes raw NDEF). It uses MicroPython's pinned
+Nordic nrfx NFCT driver, not the legacy Arduino binary. Reference:
+https://github.com/arduino/ArduinoCore-primo/tree/cd54ab663d93e60e5a53d2d05f13f16e3cc147e7/libraries/NFC
+(Arduino wrapper LGPL-2.1-or-later; consulted only, no code copied).
+Nordic nrfx supplies the nRF52832 errata workarounds, including TIMER4.
+
+```python
+import nfc
+nfc.init()
+nfc.set_ndef(b'\xd1\x01\x09T\x02enHY0020')
+nfc.start()
+# Read with an NFC reader; nfc.field_present() indicates RF field state.
+nfc.stop()
+```
+
+Timer4 is available outside an NFC session; deinitialise an existing Timer(4)
+before starting NFC. While active, Timer(4) and existing handles reject access.
+Stop releases the hardware reservation. NFC is stopped before a MicroPython
+soft reset. The HF crystal is requested through S132 for the entire NFC
+session; this first implementation prioritises reliable activation over
+power consumption. Starting NFC enables S132 if it is not already running.
+No write support, ISO-DEP, Python IRQ callbacks or production readiness is
+claimed. Run `tests/hy0020/nfc_smoke.py` on hardware to verify arbitration,
+field detection and read the text with a reader.

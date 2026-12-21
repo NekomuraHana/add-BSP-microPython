@@ -2,7 +2,7 @@
 """Build and verify a one-shot SWD HEX containing S132/MBR and MicroPython.
 
 Uses Intel HEX address records, retaining the SoftDevice vector table at 0x0.
-Includes UICR.NFCPINS=0xFFFFFFFE (P0.09/P0.10 GPIO, NFC disabled).
+Defaults to UICR.NFCPINS=0xFFFFFFFE; --nfc requires erased UICR (0xFFFFFFFF).
 Does not include an Adafruit bootloader or DFU settings.
 The 96 KiB LFS2 partition at 0x68000-0x7FFFF must remain unwritten.
 """
@@ -25,7 +25,9 @@ def main():
     parser.add_argument("softdevice", type=Path)
     parser.add_argument("application", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--nfc", action="store_true", help="NFC pins (requires erased UICR)")
     args = parser.parse_args()
+    nfcpins = 0xFFFFFFFF if args.nfc else NFCPINS_GPIO
 
     sd = IntelHex(str(args.softdevice))
     app = IntelHex(str(args.application))
@@ -61,11 +63,10 @@ def main():
     merged = IntelHex()
     merged.merge(sd, overlap="error")
     merged.merge(app, overlap="error")
-    # Standalone HY0020 favors GPIO over NFCT on shared P0.09/P0.10.
-    # The SWD programmer must support UICR programming; a full-chip erase
-    # removes this configuration and requires reprogramming.
+    # GPIO remains the default. NFC requires the previously cleared bit to
+    # be erased before flashing: programming all ones cannot set it back.
     for offset in range(4):
-        merged[NFCPINS_ADDR + offset] = (NFCPINS_GPIO >> (8 * offset)) & 0xFF
+        merged[NFCPINS_ADDR + offset] = (nfcpins >> (8 * offset)) & 0xFF
     args.output.parent.mkdir(parents=True, exist_ok=True)
     merged.write_hex_file(str(args.output))
 
@@ -76,10 +77,10 @@ def main():
     for source in (sd, app):
         if any(check[addr] != source[addr] for addr in source.addresses()):
             raise SystemExit("merged HEX differs from source")
-    if any(check[NFCPINS_ADDR + i] != ((NFCPINS_GPIO >> (8 * i)) & 0xFF) for i in range(4)):
-        raise SystemExit("UICR.NFCPINS GPIO configuration missing from SWD image")
+    if any(check[NFCPINS_ADDR + i] != ((nfcpins >> (8 * i)) & 0xFF) for i in range(4)):
+        raise SystemExit("UICR.NFCPINS configuration missing from SWD image")
     print(f"Verified standalone SWD image: {args.output}")
-    print(f"UICR.NFCPINS: 0x{NFCPINS_GPIO:08X} (P0.09/P0.10 GPIO)")
+    print(f"UICR.NFCPINS: 0x{nfcpins:08X} ({'NFC' if args.nfc else 'GPIO'})")
     print(f"S132: 0x{min(sd_addrs):06X}-0x{max(sd_addrs):06X}")
     print(f"Application: 0x{min(app_addrs):06X}-0x{max(app_addrs):06X}")
 

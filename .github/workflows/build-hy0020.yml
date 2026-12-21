@@ -17,6 +17,8 @@ on:
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
       - "patches/micropython/nrf-early-uart-repl-select.patch"
       - "patches/micropython/nrf-hy0020-unhandled-errorlog.patch"
+      - "patches/micropython/nrf-hy0020-nfc-timer.patch"
+      - "tests/hy0020/nfc*"
       - "micropython"
 
   push:
@@ -37,6 +39,8 @@ on:
       - "patches/micropython/nrf-spi-i2c-resource-management.patch"
       - "patches/micropython/nrf-early-uart-repl-select.patch"
       - "patches/micropython/nrf-hy0020-unhandled-errorlog.patch"
+      - "patches/micropython/nrf-hy0020-nfc-timer.patch"
+      - "tests/hy0020/nfc*"
       - "micropython"
 
 permissions:
@@ -70,6 +74,8 @@ jobs:
           git apply ../patches/micropython/nrf-hy0020-unhandled-errorlog.patch
           git apply --check ../patches/micropython/nrf-spi-i2c-resource-management.patch
           git apply ../patches/micropython/nrf-spi-i2c-resource-management.patch
+          git apply --check ../patches/micropython/nrf-hy0020-nfc-timer.patch
+          git apply ../patches/micropython/nrf-hy0020-nfc-timer.patch
 
       - name: Check SWD image generator syntax
         run: python3 -m py_compile scripts/merge_hy0020_swd.py
@@ -97,6 +103,7 @@ jobs:
              micropython/ports/nrf/boards/HY0020/
           cp -r boards/nrf52/hy0020/variant_dfu \
                 boards/nrf52/hy0020/variant_standalone \
+                boards/nrf52/hy0020/nfc \
                 micropython/ports/nrf/boards/HY0020/
 
       - name: Download S132 SoftDevice
@@ -222,6 +229,35 @@ jobs:
             micropython/ports/nrf/build-HY0020-s132-standalone/firmware.bin
             micropython/ports/nrf/build-HY0020-s132-standalone/firmware.elf
             micropython/ports/nrf/build-HY0020-s132-standalone/hy0020-s132-micropython-swd.hex
+          if-no-files-found: error
+
+      - name: Test Type 2 Tag memory image
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined \
+            tests/hy0020/nfc_t2t_test.c -o /tmp/nfc_t2t_test
+          /tmp/nfc_t2t_test
+
+      - name: Build experimental HY0020 NFC SWD firmware
+        working-directory: micropython
+        run: |
+          make -C ports/nrf BOARD=HY0020 SD=s132 HY0020_NO_BOOTLOADER=1 \
+            HY0020_NFC=1 BUILD=build-HY0020-s132-nfc -j$(nproc)
+          arm-none-eabi-size ports/nrf/build-HY0020-s132-nfc/firmware.elf
+
+      - name: Verify and merge NFC SWD firmware
+        run: |
+          python3 scripts/merge_hy0020_swd.py --nfc \
+            micropython/ports/nrf/drivers/bluetooth/s132_nrf52_6.1.1/s132_nrf52_6.1.1_softdevice.hex \
+            micropython/ports/nrf/build-HY0020-s132-nfc/firmware.hex \
+            micropython/ports/nrf/build-HY0020-s132-nfc/hy0020-s132-micropython-nfc-swd.hex
+
+      - name: Upload experimental NFC firmware
+        uses: actions/upload-artifact@v7
+        with:
+          name: fdk-hy0020-micropython-nfc-swd
+          path: |
+            micropython/ports/nrf/build-HY0020-s132-nfc/firmware.elf
+            micropython/ports/nrf/build-HY0020-s132-nfc/hy0020-s132-micropython-nfc-swd.hex
           if-no-files-found: error
 
       # Package the exact verified build outputs; also exercise packaging in PR CI.

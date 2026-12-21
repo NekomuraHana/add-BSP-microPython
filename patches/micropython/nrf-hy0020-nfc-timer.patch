@@ -1,0 +1,86 @@
+diff --git a/ports/nrf/main.c b/ports/nrf/main.c
+index bb3bcec..2524a58 100644
+--- a/ports/nrf/main.c
++++ b/ports/nrf/main.c
+@@ -276,6 +276,11 @@ soft_reset:
+     pwm_deinit_all();
+     #endif
+ 
++    #if HY0020_NFC
++    extern void hy0020_nfc_stop(void);
++    hy0020_nfc_stop();
++    #endif
++
+     mp_deinit();
+ 
+     printf("MPY: soft reboot\n");
+diff --git a/ports/nrf/modules/machine/timer.c b/ports/nrf/modules/machine/timer.c
+index 48fefec..49be759 100644
+--- a/ports/nrf/modules/machine/timer.c
++++ b/ports/nrf/modules/machine/timer.c
+@@ -30,6 +30,14 @@
+ #include "nrfx_timer.h"
+ 
+ #if MICROPY_PY_MACHINE_TIMER_NRF
++#if HY0020_NFC
++extern bool hy0020_nfc_active(void);
++static void timer_check_nfc(const nrfx_timer_t *timer) {
++    if (timer->p_reg == NRF_TIMER4 && hy0020_nfc_active()) {
++        mp_raise_ValueError(MP_ERROR_TEXT("Timer reserved by NFC"));
++    }
++}
++#endif
+ 
+ enum {
+     TIMER_MODE_ONESHOT,
+@@ -126,6 +134,10 @@ static mp_obj_t machine_timer_make_new(const mp_obj_type_t *type, size_t n_args,
+ 
+     machine_timer_obj_t *self = (machine_timer_obj_t *)&machine_timer_obj[timer_id];
+ 
++    #if HY0020_NFC
++    timer_check_nfc(&self->p_instance);
++    #endif
++
+     if (mp_obj_is_fun(args[ARG_callback].u_obj)) {
+         machine_timer_callbacks[timer_id] = args[ARG_callback].u_obj;
+     } else if (args[ARG_callback].u_obj == mp_const_none) {
+@@ -177,6 +189,9 @@ static mp_obj_t machine_timer_make_new(const mp_obj_type_t *type, size_t n_args,
+ ///
+ static mp_obj_t machine_timer_period(mp_obj_t self_in) {
+     machine_timer_obj_t *self = MP_OBJ_TO_PTR(self_in);
++    #if HY0020_NFC
++    timer_check_nfc(&self->p_instance);
++    #endif
+ 
+     uint32_t period = nrfx_timer_capture(&self->p_instance, NRF_TIMER_CC_CHANNEL1);
+ 
+@@ -189,6 +204,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(machine_timer_period_obj, machine_timer_period)
+ ///
+ static mp_obj_t machine_timer_start(mp_obj_t self_in) {
+     machine_timer_obj_t *self = MP_OBJ_TO_PTR(self_in);
++    #if HY0020_NFC
++    timer_check_nfc(&self->p_instance);
++    #endif
+ 
+     nrfx_timer_enable(&self->p_instance);
+ 
+@@ -201,6 +219,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(machine_timer_start_obj, machine_timer_start);
+ ///
+ static mp_obj_t machine_timer_stop(mp_obj_t self_in) {
+     machine_timer_obj_t *self = MP_OBJ_TO_PTR(self_in);
++    #if HY0020_NFC
++    timer_check_nfc(&self->p_instance);
++    #endif
+ 
+     nrfx_timer_disable(&self->p_instance);
+ 
+@@ -213,6 +234,9 @@ static MP_DEFINE_CONST_FUN_OBJ_1(machine_timer_stop_obj, machine_timer_stop);
+ ///
+ static mp_obj_t machine_timer_deinit(mp_obj_t self_in) {
+     machine_timer_obj_t *self = MP_OBJ_TO_PTR(self_in);
++    #if HY0020_NFC
++    timer_check_nfc(&self->p_instance);
++    #endif
+ 
+     nrfx_timer_uninit(&self->p_instance);
+ 

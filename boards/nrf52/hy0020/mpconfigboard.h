@@ -19,6 +19,12 @@
 
 #define MICROPY_HW_ENABLE_RNG        (1)
 
+// Enable shared HEX conversion APIs without raising the ROM feature level.
+#define MICROPY_PY_BUILTINS_BYTES_HEX (1)
+
+// Enable native JSON support while retaining BASIC_FEATURES.
+#define MICROPY_PY_JSON              (1)
+
 // Enable deferred Python callbacks without changing the ROM feature level.
 #define MICROPY_ENABLE_SCHEDULER     (1)
 #define MICROPY_SCHEDULER_DEPTH      (4)

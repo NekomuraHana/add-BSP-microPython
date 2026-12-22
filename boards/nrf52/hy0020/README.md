@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.6.0` (choose the actual release version
+succeed. For example, `HY0020-V0.7.0` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 6, 0)` | `(0, 6, 0)` |
+| `BSP_VERSION` | `(0, 7, 0)` | `(0, 7, 0)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -454,14 +454,15 @@ The module is not automatically imported or used at boot.
 
 Manual verification: `tests/common/json_test.py`.
 
-### NFC on the unified standalone SWD firmware (issue #24)
+### NFC on the unified standalone SWD firmware (BSP v0.7.0, issue #24)
 
 The standalone SWD artifact `fdk-hy0020-micropython-swd` includes the
 native NFC module and `machine.nfc_pins()`. There is no separate NFC SWD
 firmware. The merged SWD HEX deliberately provisions GPIO (NFC disabled)
-on P0.09/P0.10. The normal serial DFU firmware is unchanged and does not
-include NFC or the pin-setting API; the previously tested bootloader
-configuration keeps NFCPINS in GPIO mode.
+on P0.09/P0.10. The serial DFU firmware exposes an error-only `nfc` module:
+`import nfc` succeeds but `nfc.init()` and other NFC operations raise
+`NotImplementedError`. It does not link the NFCT driver or expose the pin-setting
+API; the previously tested bootloader configuration keeps NFCPINS in GPIO mode.
 
 ```python
 import machine
@@ -492,7 +493,7 @@ the SoftDevice or reset the MCU.
 
 Manual hardware checks:
 - On initial GPIO image, query returns False, same-value setter does not reset,
-  and `nfc.start()` refuses to start. Run the normal GPIO/I2C test.
+  and both `nfc.init()` and `nfc.start()` raise ValueError. Run the normal GPIO/I2C test.
 - With the antenna disconnected, enable NFC; verify reboot, query True,
   and the same-value setter is a no-op. Power-cycle and confirm persistence.
 - Connect a tuned antenna and run `tests/hy0020/nfc_smoke.py` to test NFC,
@@ -510,11 +511,26 @@ Nordic nrfx supplies the nRF52832 errata workarounds, including TIMER4.
 ```python
 import nfc
 nfc.init()
+print(nfc.get_uid().hex())      # 7-byte factory NFCID1 by default
+# nfc.set_uid(bytes.fromhex('5F112233445566'))  # optional test UID
 nfc.set_ndef(b'\xd1\x01\x09T\x02enHY0020')
 nfc.start()
 # Read with an NFC reader; nfc.field_present() indicates RF field state.
 nfc.stop()
 ```
+
+The UID API uses exactly 7 bytes (the Type 2 double-size NFCID1 profile).
+`nfc.get_uid()` returns bytes in on-air order; `nfc.set_uid(uid)` takes a
+bytes-like object, and `nfc.set_uid(None)` restores the factory UID. The
+fourth byte (index 3) cannot be 0x88 (cascade tag / nRF52832 anomaly 181).
+Changes are RAM-only, allowed while stopped, retained across stop/start,
+and cleared by `nfc.init()` or MCU reset. The same UID is programmed into
+the anti-collision hardware and Type 2 memory header, including both BCCs.
+No additional UID length or tag protocols are implied.
+
+Run `tests/hy0020/nfc_init_guard.py` on DFU and GPIO SWD, and
+`tests/hy0020/nfc_smoke.py` with and without CUSTOM_UID; compare its printed
+UID to the reader's UID and verify NDEF comes through unchanged.
 
 Timer4 is available outside an NFC session; deinitialise an existing Timer(4)
 before starting NFC. While active, Timer(4) and existing handles reject access.

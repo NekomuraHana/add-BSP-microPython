@@ -5,6 +5,7 @@
 #include "py/mperrno.h"
 #include "mphalport.h"
 #include "nrfx_nfct.h"
+#include "nrf_ficr.h"
 #include "nrfx_timer.h"
 #include "nrf_soc.h"
 #include "ble_drv.h"
@@ -18,6 +19,8 @@ static volatile bool field;
 static volatile bool selected;
 static bool payload_set;
 static bool clock_requested;
+static bool custom_uid;
+static uint8_t configured_uid[T2T_UID_SIZE];
 static const nrfx_timer_t timer4 = NRFX_TIMER_INSTANCE(4);
 
 bool hy0020_nfc_active(void) {
@@ -108,15 +111,61 @@ void hy0020_nfc_stop(void) {
     }
 }
 
+static void require_nfc_pins(void) {
+    if ((NRF_UICR->NFCPINS & 1u) == 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("NFC pins disabled; call machine.nfc_pins(True)"));
+    }
+}
+
+// Read the factory NFCID1 in on-air byte order without initialising NFCT.
+// Match the pinned nrfx driver's double-size NFCID1 and anomaly 181 handling.
+static void nfc_uid_get(uint8_t uid[T2T_UID_SIZE]) {
+    if (custom_uid) {
+        memcpy(uid, configured_uid, T2T_UID_SIZE);
+        return;
+    }
+    uint32_t h0 = nrf_ficr_nfc_tagheader_get(NRF_FICR, 0);
+    uint32_t h1 = nrf_ficr_nfc_tagheader_get(NRF_FICR, 1);
+    t2t_factory_uid(h0, h1, uid);
+}
+
 static mp_obj_t nfc_init(void) {
+    require_nfc_pins();
     if (active) {
         mp_raise_OSError(MP_EBUSY);
     }
     t2t_set_ndef(tag, NULL, 0);
     payload_set = true;
+    custom_uid = false;
     return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(nfc_init_obj, nfc_init);
+
+static mp_obj_t nfc_get_uid(void) {
+    uint8_t uid[T2T_UID_SIZE];
+    nfc_uid_get(uid);
+    return mp_obj_new_bytes(uid, sizeof(uid));
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(nfc_get_uid_obj, nfc_get_uid);
+
+static mp_obj_t nfc_set_uid(mp_obj_t value) {
+    if (active) {
+        mp_raise_OSError(MP_EBUSY);
+    }
+    if (value == mp_const_none) {
+        custom_uid = false;
+        return mp_const_none;
+    }
+    mp_buffer_info_t buf;
+    mp_get_buffer_raise(value, &buf, MP_BUFFER_READ);
+    if (!t2t_uid_valid(buf.buf, buf.len)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("UID must be 7 bytes; byte 4 cannot be 0x88"));
+    }
+    memcpy(configured_uid, buf.buf, T2T_UID_SIZE);
+    custom_uid = true;
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(nfc_set_uid_obj, nfc_set_uid);
 
 static mp_obj_t nfc_set_ndef(mp_obj_t value) {
     if (active) {
@@ -140,9 +189,9 @@ static mp_obj_t nfc_start(void) {
     if (nrfx_timer_init_check(&timer4)) {
         mp_raise_OSError(MP_EBUSY);
     }
-    if ((NRF_UICR->NFCPINS & 1u) == 0) {
-        mp_raise_ValueError(MP_ERROR_TEXT("NFC pins disabled; call machine.nfc_pins(True)"));
-    }
+    require_nfc_pins();
+    uint8_t uid[T2T_UID_SIZE];
+    nfc_uid_get(uid);
     // Keep the crystal running during this experimental session. Request it
     // via S132, never via direct CLOCK writes while the SoftDevice owns it.
     if (!ble_drv_stack_enabled() && ble_drv_stack_enable() != NRF_SUCCESS) {
@@ -179,7 +228,6 @@ static mp_obj_t nfc_start(void) {
         mp_raise_OSError(MP_EIO);
     }
     active = true;
-    uint8_t uid[7];
     const nrfx_nfct_param_t id = {
         .id = NRFX_NFCT_PARAM_ID_NFCID1,
         .data.nfcid1 = { .p_id = uid, .id_size = sizeof(uid) },
@@ -188,8 +236,7 @@ static mp_obj_t nfc_start(void) {
         .id = NRFX_NFCT_PARAM_ID_SEL_RES,
         .data.sel_res_protocol = NRF_NFCT_SELRES_PROTOCOL_T2T,
     };
-    if (nrfx_nfct_nfcid1_default_bytes_get(uid, sizeof(uid)) != NRFX_SUCCESS ||
-        nrfx_nfct_parameter_set(&id) != NRFX_SUCCESS ||
+    if (nrfx_nfct_parameter_set(&id) != NRFX_SUCCESS ||
         nrfx_nfct_parameter_set(&protocol) != NRFX_SUCCESS) {
         hy0020_nfc_stop();
         mp_raise_OSError(MP_EIO);
@@ -218,6 +265,8 @@ static MP_DEFINE_CONST_FUN_OBJ_0(nfc_field_present_obj, nfc_field_present);
 static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_nfc) },
     { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&nfc_init_obj) },
+    { MP_ROM_QSTR(MP_QSTR_get_uid), MP_ROM_PTR(&nfc_get_uid_obj) },
+    { MP_ROM_QSTR(MP_QSTR_set_uid), MP_ROM_PTR(&nfc_set_uid_obj) },
     { MP_ROM_QSTR(MP_QSTR_set_ndef), MP_ROM_PTR(&nfc_set_ndef_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&nfc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&nfc_stop_obj) },

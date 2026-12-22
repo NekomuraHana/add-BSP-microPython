@@ -84,3 +84,28 @@ index 48fefec..49be759 100644
  
      nrfx_timer_uninit(&self->p_instance);
  
+diff --git a/ports/nrf/modules/machine/modmachine.c b/ports/nrf/modules/machine/modmachine.c
+--- a/ports/nrf/modules/machine/modmachine.c
++++ b/ports/nrf/modules/machine/modmachine.c
+@@ -81,6 +81,13 @@
+ #define MICROPY_PY_MACHINE_NFC_RESET_ENTRY { MP_ROM_QSTR(MP_QSTR_NFC_RESET), MP_ROM_INT(PYB_RESET_NFC) },
+ #else
+ #define MICROPY_PY_MACHINE_NFC_RESET_ENTRY
++#endif
++
++#if HY0020_NFC
++MP_DECLARE_CONST_FUN_OBJ_VAR_BETWEEN(machine_nfc_pins_obj);
++#define MICROPY_PY_MACHINE_NFC_PINS_ENTRY { MP_ROM_QSTR(MP_QSTR_nfc_pins), MP_ROM_PTR(&machine_nfc_pins_obj) },
++#else
++#define MICROPY_PY_MACHINE_NFC_PINS_ENTRY
+ #endif
+ 
+ #define MICROPY_PY_MACHINE_EXTRA_GLOBALS \
+@@ -99,6 +106,7 @@
+     { MP_ROM_QSTR(MP_QSTR_LPCOMP_RESET),       MP_ROM_INT(PYB_RESET_LPCOMP) }, \
+     { MP_ROM_QSTR(MP_QSTR_DEBUG_IF_RESET),     MP_ROM_INT(PYB_RESET_DIF) }, \
+     MICROPY_PY_MACHINE_NFC_RESET_ENTRY \
++    MICROPY_PY_MACHINE_NFC_PINS_ENTRY \
+ 
+ static uint32_t reset_cause;
+ 

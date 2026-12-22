@@ -26,9 +26,8 @@ MICROPY_VFS_FAT = 1
 # and P0.20 for standalone builds (selected at compile time).
 FROZEN_MANIFEST ?= $(BOARD_DIR)/manifest.py
 
-# Experimental NFC image, opt-in for both DFU and standalone.
-HY0020_NFC ?= 0
-ifeq ($(HY0020_NFC),1)
+# Unified standalone firmware includes NFC; the DFU firmware is unchanged.
+ifeq ($(HY0020_NO_BOOTLOADER),1)
 ifneq ($(SD),s132)
 $(error HY0020_NFC requires SD=s132)
 endif
@@ -36,6 +35,6 @@ NRF_DEFINES += -DHY0020_NFC=1 -DNRFX_NFCT_ENABLED=1 -DNRFX_NFCT_CONFIG_TIMER_INS
 # nrfx_nfct uses NRFX_TIMER_DEFAULT_CONFIG before overriding its priority.
 # Match the nRF port's application IRQ priority (6, allowed by S132).
 NRF_DEFINES += -DNRFX_TIMER_DEFAULT_CONFIG_IRQ_PRIORITY=6
-SRC_C += $(BOARD_DIR)/nfc/modnfc.c
+SRC_C += $(BOARD_DIR)/nfc/modnfc.c $(BOARD_DIR)/nfc/pin_config.c
 SRC_NRFX += lib/nrfx/drivers/src/nrfx_nfct.c
 endif

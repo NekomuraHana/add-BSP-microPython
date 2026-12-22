@@ -352,9 +352,9 @@ Use an SWD probe (such as J-Link) to program the merged HEX. Serial
 Adafruit DFU cannot install the standalone firmware. After programming,
 **power-cycle** the module and verify with J-Link Commander
 `mem32 0x1000120C 1` (expected `FFFFFFFE`). Flash erases/recover
-operations can erase the UICR setting. Switching back to NFC mode requires
-erasing UICR first, which may require backing up and reflashing firmware and
-filesystem. Do not connect an NFC antenna while using the GPIO configuration;
+operations can erase the UICR setting. The standalone firmware exposes
+`machine.nfc_pins()` to change the persistent mode; see the NFC section below.
+Do not connect an NFC antenna while using the GPIO configuration;
 NFC overvoltage protection is disabled.
 
 Hardware checks before merge: cold boot, P0.12 LOW/HIGH modes on DFU
@@ -390,8 +390,8 @@ Adafruit bootloader as the DFU selector only in the bootloader-enabled build.
 
 This change does not modify unhandled-exception logging, `print()` routing,
 or application-mode execution beyond the existing UART handoff. Those
-management-mode design questions remain tracked in Issue #25. NFC remains
-a separate future consideration in Issue #24.
+management-mode design questions remain tracked in Issue #25. NFC is tracked
+in Issue #24.
 
 ## Raw BLE advertising data (BSP v0.5.0)
 
@@ -454,21 +454,51 @@ The module is not automatically imported or used at boot.
 
 Manual verification: `tests/common/json_test.py`.
 
-### Experimental NFC variants (issue #24)
+### NFC on the unified standalone SWD firmware (issue #24)
 
-The normal DFU and SWD artifacts remain unchanged. CI also produces:
+The standalone SWD artifact `fdk-hy0020-micropython-swd` includes the
+native NFC module and `machine.nfc_pins()`. There is no separate NFC SWD
+firmware. The merged SWD HEX deliberately provisions GPIO (NFC disabled)
+on P0.09/P0.10. The normal serial DFU firmware is unchanged and does not
+include NFC or the pin-setting API; the previously tested bootloader
+configuration keeps NFCPINS in GPIO mode.
 
-- `firmware-nfc-dfu.zip`: application-only serial DFU, retaining the Adafruit
-  bootloader and the normal DFU filesystem layout.
-- `fdk-hy0020-micropython-nfc-swd`: bootloader-free standalone SWD image.
+```python
+import machine
+print(machine.nfc_pins())       # bool, true means NFC
+print(machine.nfc_pins(None))   # identical getter
+machine.nfc_pins(True)          # enable NFC and reset MCU if changed
+# After the MCU reboots, query again; setting the same value returns None.
+```
 
-DFU does not modify UICR.NFCPINS. NFC requires bit 0 to be 1; if it is
-already cleared for GPIO, `nfc.start()` raises a ValueError. Restoring that
-bit requires erasing UICR and reprogramming via SWD, including restoring the
-bootloader if serial DFU is needed. Back up the filesystem and settings first.
-An all-ones UICR record does not restore cleared bits by itself. Confirm NFC
-pin configuration before connecting a suitable tuned 13.56 MHz antenna to
-P0.09/P0.10; never connect the antenna in GPIO mode.
+`machine.nfc_pins(False)` selects GPIO and resets the MCU if changed.
+Disconnect the NFC antenna **before** selecting GPIO, and stop any active
+NFC session first. Close and flush open files before requesting a reset.
+Keep stable power and SWD recovery available. Settings persist across
+resets and power cycles; flashing the combined HEX provisions GPIO again.
+
+The setter changes only bit 0 of NFCPINS. NFC-to-GPIO writes the word
+without erasing. GPIO-to-NFC erases UICR, after taking a RAM snapshot of
+all documented UICR words (NRFFW, NRFHW, CUSTOMER, PSELRESET, APPROTECT,
+NFCPINS), restores the non-erased values with only the target bit changed,
+then verifies the documented words. It does not erase application flash
+or the filesystem, and never programs reserved UICR addresses. A power
+loss during erase/restore can lose UICR settings; back up via SWD before
+testing. A verification failure raises an error without resetting.
+Changes are rejected in interrupt context, with an active watchdog or
+active NFC session; an enabled SoftDevice is stopped before NVMC access
+and the MCU resets after a successful write. No-op calls do not disable
+the SoftDevice or reset the MCU.
+
+Manual hardware checks:
+- On initial GPIO image, query returns False, same-value setter does not reset,
+  and `nfc.start()` refuses to start. Run the normal GPIO/I2C test.
+- With the antenna disconnected, enable NFC; verify reboot, query True,
+  and the same-value setter is a no-op. Power-cycle and confirm persistence.
+- Connect a tuned antenna and run `tests/hy0020/nfc_smoke.py` to test NFC,
+  NDEF and TIMER4. Stop NFC and disconnect antenna before GPIO selection.
+- Select GPIO; verify reboot, query False and GPIO/I2C operation. Compare
+  the documented UICR registers via SWD before and after mode changes.
 
 The native `nfc` module serves a read-only NFC Forum Type 2 memory image
 (144 bytes data area, max 141 bytes raw NDEF). It uses MicroPython's pinned

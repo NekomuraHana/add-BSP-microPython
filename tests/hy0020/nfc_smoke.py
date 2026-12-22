@@ -1,6 +1,6 @@
-# Run on experimental NFC SWD firmware with tuned antenna and NFC reader.
+# Run on standalone SWD firmware after enabling NFC pins and connecting a tuned antenna.
 import nfc
-from machine import Timer
+from machine import Timer, nfc_pins
 import time
 
 def must_fail(fn):
@@ -9,6 +9,10 @@ def must_fail(fn):
     except (ValueError, OSError):
         return
     raise AssertionError("resource conflict was not rejected")
+
+assert nfc_pins(), "Enable NFC via machine.nfc_pins(True) before connecting the antenna"
+assert nfc_pins(None) is True
+assert nfc_pins(True) is None  # Same setting must not reset.
 
 # NFC Forum Text record for "HY0020".
 nfc.init()

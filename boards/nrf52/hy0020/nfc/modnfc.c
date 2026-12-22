@@ -141,7 +141,7 @@ static mp_obj_t nfc_start(void) {
         mp_raise_OSError(MP_EBUSY);
     }
     if ((NRF_UICR->NFCPINS & 1u) == 0) {
-        mp_raise_ValueError(MP_ERROR_TEXT("NFC pins require UICR erase and SWD reflash"));
+        mp_raise_ValueError(MP_ERROR_TEXT("NFC pins disabled; call machine.nfc_pins(True)"));
     }
     // Keep the crystal running during this experimental session. Request it
     // via S132, never via direct CLOCK writes while the SoftDevice owns it.

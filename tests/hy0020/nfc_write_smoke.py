@@ -1,8 +1,10 @@
 # Run on standalone SWD with machine.nfc_pins() == True.
 import nfc
 import time
-import errno
 from machine import Timer
+
+# HY0020 does not expose the errno module; MicroPython MP_EBUSY is 16.
+EBUSY = 16
 
 nfc.init(writable=True)
 assert not nfc.busy()
@@ -30,12 +32,12 @@ try:
             try:
                 nfc.read(4)
             except OSError as exc:
-                assert exc.args[0] == errno.EBUSY
+                assert exc.args[0] == EBUSY
         elif nfc.data_changed():
             try:
                 snapshot = nfc.read(4, 36)
             except OSError as exc:
-                assert exc.args[0] == errno.EBUSY
+                assert exc.args[0] == EBUSY
             else:
                 # Clear before the next iteration; this is just a smoke test.
                 nfc.data_changed(True)

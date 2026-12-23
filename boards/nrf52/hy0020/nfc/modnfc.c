@@ -3,7 +3,7 @@
 // No Arduino sources or legacy precompiled NFC library are included.
 #include "py/runtime.h"
 #include "py/mperrno.h"
-#include "mphalport.h"
+#include "py/mphal.h"
 #include "nrfx_nfct.h"
 #include "nrf_ficr.h"
 #include "nrfx_timer.h"

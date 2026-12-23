@@ -1,4 +1,4 @@
-// HY0020 experimental read-only Type 2 Tag, using the pinned Nordic nrfx driver.
+// HY0020 experimental shared-memory Type 2 Tag, using the pinned Nordic nrfx driver.
 // ArduinoCore-primo NFC/Type 2 HAL was consulted for the layering and lifecycle.
 // No Arduino sources or legacy precompiled NFC library are included.
 #include "py/runtime.h"
@@ -18,6 +18,11 @@ static volatile bool active;
 static volatile bool field;
 static volatile bool selected;
 static bool payload_set;
+static bool writable;
+static volatile bool access_pending;
+static volatile uint32_t last_access_ms;
+static volatile bool data_changed;
+static t2t_compat_t compat;
 static bool clock_requested;
 static bool custom_uid;
 static uint8_t configured_uid[T2T_UID_SIZE];
@@ -25,6 +30,32 @@ static const nrfx_timer_t timer4 = NRFX_TIMER_INSTANCE(4);
 
 bool hy0020_nfc_active(void) {
     return active;
+}
+
+// RTC1 has higher IRQ priority than NFCT; its overflow hook may preempt it.
+// Timestamp is stored before publishing pending, so expiration cannot erase a
+// newly published access. Python protects checks and copies with PRIMASK.
+static void note_access(uint32_t now) {
+    last_access_ms = now;
+    access_pending = true;
+}
+
+void hy0020_nfc_rtc_overflow(uint32_t now) {
+    if (access_pending && !t2t_busy_at(true, last_access_ms, now)) {
+        access_pending = false;
+    }
+    // A0's pending state is also expired by the same rare hook.
+    if (compat.pending && (uint32_t)(now - compat.started_ms) >= T2T_IDLE_MS) {
+        compat.pending = false;
+    }
+}
+
+static bool busy_locked(void) {
+    if (!t2t_busy_at(access_pending, last_access_ms, mp_hal_ticks_ms())) {
+        access_pending = false;
+        compat.pending = false;
+    }
+    return access_pending;
 }
 
 static void arm_rx(void) {
@@ -40,16 +71,20 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
         case NRFX_NFCT_EVT_FIELD_DETECTED:
             field = true;
             selected = false;
+            compat.pending = false;
             nrfx_nfct_state_force(NRFX_NFCT_STATE_ACTIVATED);
             break;
         case NRFX_NFCT_EVT_FIELD_LOST:
             field = false;
             selected = false;
+            compat.pending = false;
             nrfx_nfct_autocolres_enable();
             nrfx_nfct_state_force(NRFX_NFCT_STATE_SENSING);
             break;
         case NRFX_NFCT_EVT_SELECTED:
             selected = true;
+            compat.pending = false;
+            note_access(mp_hal_ticks_ms());
             arm_rx();
             break;
         case NRFX_NFCT_EVT_RX_FRAMEEND: {
@@ -57,32 +92,48 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
                 break;
             }
             if (event->params.rx_frameend.rx_status) {
+                compat.pending = false;
                 arm_rx();
                 break;
             }
             const nrfx_nfct_data_desc_t *data = &event->params.rx_frameend.rx_data;
+            uint32_t now = mp_hal_ticks_ms();
+            note_access(now);
             if (data->data_size == 2 && rx[0] == 0x50 && rx[1] == 0) {
                 selected = false;
+                compat.pending = false;
                 nrfx_nfct_init_substate_force(NRFX_NFCT_ACTIVE_STATE_SLEEP);
                 break;
             }
-            if (data->data_size == 2 && rx[0] == 0x30 && t2t_read(tag, rx[1], tx)) {
+            bool changed;
+            // Protect the A0 state against the higher priority RTC overflow hook.
+            uint32_t mask = __get_PRIMASK();
+            __disable_irq();
+            t2t_result_t result = t2t_command(tag, writable, &compat, rx, data->data_size, now, tx, &changed);
+            if (changed) {
+                data_changed = true;
+            }
+            __set_PRIMASK(mask);
+            if (result == T2T_READ) {
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = sizeof(tx) };
                 if (nrfx_nfct_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID) != NRFX_SUCCESS) {
                     arm_rx();
                 }
             } else {
-                // Invalid page, write, or unsupported command: 4-bit NAK.
-                tx[0] = 0;
+                // 4-bit ACK/NAK, no CRC.
+                tx[0] = (uint8_t)result;
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = 4 };
                 if (nrfx_nfct_bits_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID) != NRFX_SUCCESS) {
+                    compat.pending = false;
                     arm_rx();
                 }
             }
             break;
         }
-        case NRFX_NFCT_EVT_TX_FRAMEEND:
         case NRFX_NFCT_EVT_ERROR:
+            compat.pending = false;
+            // fall through: rearm RX after an error or completed TX
+        case NRFX_NFCT_EVT_TX_FRAMEEND:
             if (selected) {
                 arm_rx();
             }
@@ -105,10 +156,21 @@ void hy0020_nfc_stop(void) {
     }
     field = false;
     selected = false;
+    compat.pending = false;
+    access_pending = false;
     if (clock_requested) {
         (void)sd_clock_hfclk_release();
         clock_requested = false;
     }
+}
+
+void hy0020_nfc_reset(void) {
+    hy0020_nfc_stop();
+    memset(tag, 0, sizeof(tag));
+    payload_set = false;
+    custom_uid = false;
+    writable = false;
+    data_changed = false;
 }
 
 static void require_nfc_pins(void) {
@@ -129,7 +191,23 @@ static void nfc_uid_get(uint8_t uid[T2T_UID_SIZE]) {
     t2t_factory_uid(h0, h1, uid);
 }
 
-static mp_obj_t nfc_init(void) {
+static void prepare_tag(void) {
+    uint8_t uid[T2T_UID_SIZE];
+    nfc_uid_get(uid);
+    t2t_header(tag, uid, writable);
+    if (!payload_set) {
+        t2t_set_ndef(tag, NULL, 0);
+        payload_set = true;
+    }
+}
+
+static mp_obj_t nfc_init(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args) {
+    enum { ARG_writable };
+    static const mp_arg_t allowed_args[] = {
+        { MP_QSTR_writable, MP_ARG_BOOL, {.u_bool = false} },
+    };
+    mp_arg_val_t args[MP_ARRAY_SIZE(allowed_args)];
+    mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed_args), allowed_args, args);
     require_nfc_pins();
     if (active) {
         mp_raise_OSError(MP_EBUSY);
@@ -137,9 +215,14 @@ static mp_obj_t nfc_init(void) {
     t2t_set_ndef(tag, NULL, 0);
     payload_set = true;
     custom_uid = false;
+    writable = args[ARG_writable].u_bool;
+    access_pending = false;
+    compat.pending = false;
+    data_changed = false;
+    prepare_tag();
     return mp_const_none;
 }
-static MP_DEFINE_CONST_FUN_OBJ_0(nfc_init_obj, nfc_init);
+static MP_DEFINE_CONST_FUN_OBJ_KW(nfc_init_obj, 0, nfc_init);
 
 static mp_obj_t nfc_get_uid(void) {
     uint8_t uid[T2T_UID_SIZE];
@@ -241,10 +324,7 @@ static mp_obj_t nfc_start(void) {
         hy0020_nfc_stop();
         mp_raise_OSError(MP_EIO);
     }
-    t2t_header(tag, uid);
-    if (!payload_set) {
-        t2t_set_ndef(tag, NULL, 0);
-    }
+    prepare_tag();
     nrfx_nfct_autocolres_enable();
     nrfx_nfct_enable();
     return mp_const_none;
@@ -262,6 +342,82 @@ static mp_obj_t nfc_field_present(void) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(nfc_field_present_obj, nfc_field_present);
 
+static mp_obj_t nfc_busy(void) {
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    bool busy = busy_locked();
+    __set_PRIMASK(mask);
+    return mp_obj_new_bool(busy);
+}
+static MP_DEFINE_CONST_FUN_OBJ_0(nfc_busy_obj, nfc_busy);
+
+// When stopped, prepare the image/header lazily (including a changed UID).
+// While active it is already prepared and must not be reinitialised.
+static mp_obj_t nfc_read(size_t n_args, const mp_obj_t *args) {
+    require_nfc_pins();
+    mp_int_t page = mp_obj_get_int(args[0]);
+    mp_int_t count = n_args == 2 ? mp_obj_get_int(args[1]) : 1;
+    if (!t2t_range_valid(page, count, false)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Invalid page range"));
+    }
+    if (!active) {
+        prepare_tag();
+    }
+    uint8_t snapshot[T2T_SIZE];
+    size_t len = count * T2T_PAGE_SIZE;
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    bool busy = busy_locked();
+    if (!busy) {
+        memcpy(snapshot, tag + page * T2T_PAGE_SIZE, len);
+    }
+    __set_PRIMASK(mask);
+    if (busy) {
+        mp_raise_OSError(MP_EBUSY);
+    }
+    return mp_obj_new_bytes(snapshot, len);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(nfc_read_obj, 1, 2, nfc_read);
+
+static mp_obj_t nfc_write(mp_obj_t page_obj, mp_obj_t value) {
+    require_nfc_pins();
+    mp_int_t page = mp_obj_get_int(page_obj);
+    mp_buffer_info_t buf;
+    mp_get_buffer_raise(value, &buf, MP_BUFFER_READ);
+    if (buf.len % T2T_PAGE_SIZE || !t2t_range_valid(page, buf.len / T2T_PAGE_SIZE, true)) {
+        mp_raise_ValueError(MP_ERROR_TEXT("Invalid user page range or data length"));
+    }
+    if (!active) {
+        prepare_tag();
+    }
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    bool busy = busy_locked();
+    if (!busy) {
+        t2t_write(tag, page, buf.buf, buf.len);
+    }
+    __set_PRIMASK(mask);
+    if (busy) {
+        mp_raise_OSError(MP_EBUSY);
+    }
+    return mp_const_none;
+}
+static MP_DEFINE_CONST_FUN_OBJ_2(nfc_write_obj, nfc_write);
+
+// Sticky RF-write notification. Optional True clears the flag atomically.
+static mp_obj_t nfc_data_changed(size_t n_args, const mp_obj_t *args) {
+    bool clear = n_args && mp_obj_is_true(args[0]);
+    uint32_t mask = __get_PRIMASK();
+    __disable_irq();
+    bool changed = data_changed;
+    if (clear) {
+        data_changed = false;
+    }
+    __set_PRIMASK(mask);
+    return mp_obj_new_bool(changed);
+}
+static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(nfc_data_changed_obj, 0, 1, nfc_data_changed);
+
 static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_nfc) },
     { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&nfc_init_obj) },
@@ -270,6 +426,10 @@ static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_ndef), MP_ROM_PTR(&nfc_set_ndef_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&nfc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&nfc_stop_obj) },
+    { MP_ROM_QSTR(MP_QSTR_busy), MP_ROM_PTR(&nfc_busy_obj) },
+    { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&nfc_read_obj) },
+    { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&nfc_write_obj) },
+    { MP_ROM_QSTR(MP_QSTR_data_changed), MP_ROM_PTR(&nfc_data_changed_obj) },
     { MP_ROM_QSTR(MP_QSTR_field_present), MP_ROM_PTR(&nfc_field_present_obj) },
 };
 static MP_DEFINE_CONST_DICT(nfc_globals, nfc_globals_table);

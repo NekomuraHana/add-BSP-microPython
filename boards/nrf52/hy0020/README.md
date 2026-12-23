@@ -501,7 +501,7 @@ Manual hardware checks:
 - Select GPIO; verify reboot, query False and GPIO/I2C operation. Compare
   the documented UICR registers via SWD before and after mode changes.
 
-The native `nfc` module serves a read-only NFC Forum Type 2 memory image
+The native `nfc` module serves a page-addressed NFC Forum Type 2 memory image
 (144 bytes data area, max 141 bytes raw NDEF). It uses MicroPython's pinned
 Nordic nrfx NFCT driver, not the legacy Arduino binary. Reference:
 https://github.com/arduino/ArduinoCore-primo/tree/cd54ab663d93e60e5a53d2d05f13f16e3cc147e7/libraries/NFC
@@ -538,6 +538,57 @@ Stop releases the hardware reservation. NFC is stopped before a MicroPython
 soft reset. The HF crystal is requested through S132 for the entire NFC
 session; this first implementation prioritises reliable activation over
 power consumption. Starting NFC enables S132 if it is not already running.
-No write support, ISO-DEP, Python IRQ callbacks or production readiness is
-claimed. Run `tests/hy0020/nfc_smoke.py` on hardware to verify arbitration,
+No full MIFARE/NTAG compatibility, ISO-DEP, Python IRQ callbacks or production readiness is claimed. Run `tests/hy0020/nfc_smoke.py` on hardware to verify arbitration,
 field detection and read the text with a reader.
+
+### Optional RF writes and shared memory
+
+`nfc.init()` remains read-only over RF. Use `nfc.init(writable=True)` to
+enable Type 2 WRITE (A2, 4 bytes) and COMPATIBILITY_WRITE (A0, two frames:
+page address then 16 bytes, of which only the first four are stored).
+Both update only pages 4–39 (144 bytes); pages 0–3 are protected.
+The CC and static lock bytes advertise the chosen access mode. No irreversible
+lock commands, FAST_READ or chip-specific extensions are implemented.
+
+```python
+import nfc
+import time
+nfc.init(writable=True)
+nfc.start()
+# Reader writes raw pages, or a standard NDEF-writing app writes NDEF.
+while True:
+    if not nfc.busy() and nfc.data_changed(True):
+        try:
+            print(nfc.read(4, 36).hex())
+        except OSError:
+            # Another RF command may have arrived; retry after idle.
+            while nfc.busy():
+                time.sleep_ms(10)
+            print(nfc.read(4, 36).hex())
+    time.sleep_ms(10)
+```
+
+- `nfc.read(page[, count])`: contiguous, non-wrapping snapshot (4 bytes/page),
+  includes the header; `nfc.write(page, data)`: nonempty multiple of four,
+  user pages only. Local Python writes are allowed even in RF read-only mode.
+- `nfc.busy()`: true for 100 ms after NFC selection or a received valid
+  command; local read/write recheck and raise OSError(EBUSY) if busy.
+  Call from normal Python context, not a hard IRQ. RF can resume immediately
+  after a snapshot; this is not a transaction-level guarantee.
+- `nfc.data_changed([clear])`: sticky notification of a successful RF page
+  write; optional True returns and clears the flag atomically. It does not
+  assert a complete multi-page transaction or valid NDEF. Local writes do
+  not set the flag. Use polling/retry or stop NFC for a stable transaction.
+- `set_ndef()` remains a stopped-only convenience API. Raw data is never
+  verified as NDEF by the RF write path.
+- RAM survives field loss and stop/start; init, soft reboot or MCU reset
+  clears it. No automatic flash writes.
+- Existing RTC1 overflow IRQ clears expired arbitration state; no new
+  timer or periodic IRQ. TIMER4 remains dedicated to NFCT errata.
+- A0 pending state clears on error, HALT, field loss, reselection, stop or
+  100 ms timeout. An incomplete A0 does not write any data.
+
+Hardware validation: run `tests/hy0020/nfc_write_smoke.py` on SWD with NFC
+pins enabled, using a reader capable of native A2/A0 frames. Test both ACK
+phases, protected/out-of-range pages, invalid lengths, lost field between
+A0 frames, local access after 100 ms, raw readback and smartphone NDEF.

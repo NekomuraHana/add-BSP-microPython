@@ -31,6 +31,7 @@ static uint8_t trace_records[NFC_TRACE_COUNT][NFC_TRACE_SIZE];
 static uint32_t trace_next;
 static uint32_t trace_count;
 static bool trace_enabled;
+static bool trace_session_rx;
 
 enum {
     TRACE_FIELD_ON = 1, TRACE_FIELD_OFF, TRACE_SELECTED, TRACE_RX,
@@ -47,6 +48,23 @@ static inline void trace_u32(uint8_t *p, uint32_t n) {
 static void trace_event(uint8_t event, uint32_t value, size_t len,
     uint8_t first, uint8_t second) {
     if (!trace_enabled) {
+        return;
+    }
+    // Idle polling can produce hundreds of FIELD/SELECT/ARM events and
+    // overwrite a short transaction. Keep the first idle cycle, then only
+    // log protocol traffic, errors, failed RX rearm and session boundaries
+    // following traffic. RX/RESULT/TX are always retained.
+    bool boundary = event == TRACE_FIELD_ON || event == TRACE_FIELD_OFF
+        || event == TRACE_SELECTED;
+    bool idle = boundary || (event == TRACE_ARM && value == NRFX_SUCCESS);
+    if (event == TRACE_RX || event == TRACE_ERROR) {
+        trace_session_rx = true;
+    }
+    bool keep = !idle || trace_count < 4 || trace_session_rx || compat.pending;
+    if (boundary) {
+        trace_session_rx = false;
+    }
+    if (!keep) {
         return;
     }
     uint8_t *rec = trace_records[trace_next];
@@ -230,6 +248,7 @@ void hy0020_nfc_reset(void) {
     data_changed = false;
     trace_enabled = false;
     trace_count = trace_next = 0;
+    trace_session_rx = false;
 }
 
 static void require_nfc_pins(void) {
@@ -487,6 +506,7 @@ static mp_obj_t nfc_debug_trace(size_t n_args, const mp_obj_t *args) {
         trace_enabled = mp_obj_is_true(args[0]);
         if (trace_enabled) {
             trace_count = trace_next = 0;
+            trace_session_rx = false;
         }
         return mp_const_none;
     }

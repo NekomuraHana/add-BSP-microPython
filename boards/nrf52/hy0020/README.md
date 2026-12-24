@@ -546,6 +546,8 @@ field detection and read the text with a reader.
 `nfc.init()` remains read-only over RF. Use `nfc.init(writable=True)` to
 enable Type 2 WRITE (A2, 4 bytes) and COMPATIBILITY_WRITE (A0, two frames:
 page address then 16 bytes, of which only the first four are stored).
+For reader interoperability, A0 also accepts a valid four-byte second frame
+as an extension; all other second-frame lengths are rejected.
 Both update only pages 4–39 (144 bytes); pages 0–3 are protected.
 The CC and static lock bytes advertise the chosen access mode. No irreversible
 lock commands, FAST_READ or chip-specific extensions are implemented.
@@ -590,5 +592,6 @@ while True:
 
 Hardware validation: run `tests/hy0020/nfc_write_smoke.py` on SWD with NFC
 pins enabled, using a reader capable of native A2/A0 frames. Test both ACK
-phases, protected/out-of-range pages, invalid lengths, lost field between
+phases (including a four-byte A0 second frame), protected/out-of-range pages,
+invalid lengths, lost field between
 A0 frames, local access after 100 ms, raw readback and smartphone NDEF.

@@ -57,6 +57,32 @@ int main(void) {
     assert(t2t_command(mem, true, &compat, a0, 2, 20, response, &changed) == T2T_ACK);
     assert(t2t_command(mem, true, &compat, frame, 15, 21, response, &changed) == T2T_NAK && !changed);
     assert(!compat.pending);
+    // Accept a four-byte second frame as a reader compatibility extension.
+    const uint8_t short_a0[] = {0xa0, 4};
+    const uint8_t short_frame[] = {0x11, 0x22, 0x33, 0x44};
+    uint8_t expected_mem[T2T_SIZE];
+    memcpy(expected_mem, mem, sizeof(mem));
+    assert(t2t_command(mem, true, &compat, short_a0, 2, 30, response, &changed) == T2T_ACK && !changed);
+    assert(compat.pending && memcmp(mem, expected_mem, sizeof(mem)) == 0);
+    assert(t2t_command(mem, true, &compat, short_frame, sizeof(short_frame), 31, response, &changed) == T2T_ACK && changed);
+    memcpy(expected_mem + 16, short_frame, sizeof(short_frame));
+    assert(!compat.pending && memcmp(mem, expected_mem, sizeof(mem)) == 0);
+    // All other lengths must leave memory unchanged and clear pending.
+    const uint8_t malformed[17] = {0};
+    for (size_t len = 0; len <= sizeof(malformed); ++len) {
+        if (len == 4 || len == 16) {
+            continue;
+        }
+        assert(t2t_command(mem, true, &compat, short_a0, 2, 40, response, &changed) == T2T_ACK && !changed);
+        assert(t2t_command(mem, true, &compat, malformed, len, 41, response, &changed) == T2T_NAK && !changed);
+        assert(!compat.pending && memcmp(mem, expected_mem, sizeof(mem)) == 0);
+    }
+    assert(t2t_command(mem, true, &compat, short_a0, 2, 50, response, &changed) == T2T_ACK && !changed);
+    assert(t2t_command(mem, false, &compat, short_frame, sizeof(short_frame), 51, response, &changed) == T2T_NAK && !changed);
+    assert(!compat.pending && memcmp(mem, expected_mem, sizeof(mem)) == 0);
+    assert(t2t_command(mem, true, &compat, short_a0, 2, 60, response, &changed) == T2T_ACK && !changed);
+    assert(t2t_command(mem, true, &compat, short_frame, sizeof(short_frame), 160, response, &changed) == T2T_NAK && !changed);
+    assert(!compat.pending && memcmp(mem, expected_mem, sizeof(mem)) == 0);
     assert(t2t_command(mem, true, &compat, a0, 2, 100, response, &changed) == T2T_ACK);
     assert(t2t_command(mem, true, &compat, frame, 16, 200, response, &changed) == T2T_NAK && !changed);
     assert(t2t_command(mem, true, &compat, a0, 2, UINT32_MAX - 10, response, &changed) == T2T_ACK);

@@ -99,7 +99,8 @@ typedef enum {
 } t2t_result_t;
 
 // Called on valid received frames except HALT. A0 requires an address frame
-// followed by 16 bytes; only bytes 0..3 update the selected page.
+// followed by 16 bytes (or 4 for reader compatibility); only bytes 0..3
+// update the selected page.
 static inline t2t_result_t t2t_command(uint8_t *mem, bool writable, t2t_compat_t *compat,
     const uint8_t *rx, size_t len, uint32_t now, uint8_t out[16], bool *changed) {
     *changed = false;
@@ -108,7 +109,7 @@ static inline t2t_result_t t2t_command(uint8_t *mem, bool writable, t2t_compat_t
     }
     if (compat->pending) {
         compat->pending = false;
-        if (len != 16 || !writable) {
+        if ((len != 16 && len != T2T_PAGE_SIZE) || !writable) {
             return T2T_NAK;
         }
         *changed = t2t_write(mem, compat->page, rx, 4);

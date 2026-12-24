@@ -117,7 +117,16 @@ static bool busy_locked(void) {
     return access_pending;
 }
 
+// Keep the default full-byte frame format outside short ACK/NAK TX.
+// Use the HAL directly: the pinned nrfx HALY TX-config setter writes RXD.
+static inline void standard_tx_frame(void) {
+    nrf_nfct_tx_frame_config_set(NRF_NFCT, NRF_NFCT_TX_FRAME_CONFIG_SOF |
+        NRF_NFCT_TX_FRAME_CONFIG_PARITY | NRF_NFCT_TX_FRAME_CONFIG_CRC16 |
+        NRF_NFCT_TX_FRAME_CONFIG_DISCARD_START);
+}
+
 static void arm_rx(void) {
+    standard_tx_frame();
     const nrfx_nfct_data_desc_t desc = { .p_data = rx, .data_size = sizeof(rx) };
     uint32_t rc = nrfx_nfct_rx(&desc);
     trace_event(TRACE_ARM, rc, 0, 0, 0);
@@ -133,6 +142,7 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             field = true;
             selected = false;
             compat.pending = false;
+            standard_tx_frame();
             nrfx_nfct_state_force(NRFX_NFCT_STATE_ACTIVATED);
             break;
         case NRFX_NFCT_EVT_FIELD_LOST:
@@ -140,6 +150,7 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             field = false;
             selected = false;
             compat.pending = false;
+            standard_tx_frame();
             nrfx_nfct_autocolres_enable();
             nrfx_nfct_state_force(NRFX_NFCT_STATE_SENSING);
             break;
@@ -181,6 +192,7 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             __set_PRIMASK(mask);
             trace_event(TRACE_RESULT, result, data->data_size, changed, 0);
             if (result == T2T_READ) {
+                standard_tx_frame();
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = sizeof(tx) };
                 uint32_t rc = nrfx_nfct_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);
                 trace_event(TRACE_TX_RETURN, rc, 16, tx[0], tx[1]);
@@ -188,7 +200,9 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
                     arm_rx();
                 }
             } else {
-                // 4-bit ACK/NAK, no CRC.
+                // A short frame needs SOF only: no parity, no CRC, discard
+                // the unused high bits (LSB-first). bits_tx sets length only.
+                nrf_nfct_tx_frame_config_set(NRF_NFCT, NRF_NFCT_TX_FRAME_CONFIG_SOF);
                 tx[0] = (uint8_t)result;
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = 4 };
                 uint32_t rc = nrfx_nfct_bits_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);

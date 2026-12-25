@@ -12,7 +12,7 @@ MicroPython applications.
 
 Pushing a version tag matching `HY0020-V*` triggers the HY0020 build and
 publishes a GitHub Release after both firmware builds and checksum checks
-succeed. For example, `HY0020-V0.7.0` (choose the actual release version
+succeed. For example, `HY0020-V0.7.1` (choose the actual release version
 before tagging). ISP1807 uses its own separate tag prefix.
 
 Release assets:
@@ -43,7 +43,7 @@ print(board_info.REPL_TX_PIN, board_info.REPL_RX_PIN)
 
 | Field | Adafruit DFU build | Standalone SWD build |
 | --- | --- | --- |
-| `BSP_VERSION` | `(0, 7, 0)` | `(0, 7, 0)` |
+| `BSP_VERSION` | `(0, 7, 1)` | `(0, 7, 1)` |
 | `FIRMWARE_VARIANT` | `"adafruit-dfu"` | `"standalone-swd"` |
 | `REPL_SELECT_PIN` | `"P0_12"` | `"P0_20"` |
 | `REPL_TX_PIN` | `"P0_18"` | `"P0_18"` |
@@ -541,7 +541,7 @@ power consumption. Starting NFC enables S132 if it is not already running.
 No full MIFARE/NTAG compatibility, ISO-DEP, Python IRQ callbacks or production readiness is claimed. Run `tests/hy0020/nfc_smoke.py` on hardware to verify arbitration,
 field detection and read the text with a reader.
 
-### Optional RF writes and shared memory
+### Optional RF writes and shared memory (BSP v0.7.1)
 
 `nfc.init()` remains read-only over RF. Use `nfc.init(writable=True)` to
 enable Type 2 WRITE (A2, 4 bytes) and COMPATIBILITY_WRITE (A0, two frames:

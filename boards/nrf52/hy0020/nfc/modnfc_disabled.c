@@ -31,7 +31,6 @@ static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&nfc_unsupported_kw_obj) },
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&nfc_unsupported_kw_obj) },
     { MP_ROM_QSTR(MP_QSTR_data_changed), MP_ROM_PTR(&nfc_unsupported_kw_obj) },
-    { MP_ROM_QSTR(MP_QSTR_debug_trace), MP_ROM_PTR(&nfc_unsupported_kw_obj) },
     { MP_ROM_QSTR(MP_QSTR_busy), MP_ROM_PTR(&nfc_unsupported_obj) },
     { MP_ROM_QSTR(MP_QSTR_field_present), MP_ROM_PTR(&nfc_unsupported_obj) },
 };

@@ -23,65 +23,6 @@ static volatile bool access_pending;
 static volatile uint32_t last_access_ms;
 static volatile bool data_changed;
 static t2t_compat_t compat;
-// Temporary bring-up trace. No allocation, printing or additional IRQs in
-// the RF path. Ring records are read only after nfc.stop().
-#define NFC_TRACE_COUNT 64
-#define NFC_TRACE_SIZE 16
-static uint8_t trace_records[NFC_TRACE_COUNT][NFC_TRACE_SIZE];
-static uint32_t trace_next;
-static uint32_t trace_count;
-static bool trace_enabled;
-static bool trace_session_rx;
-
-enum {
-    TRACE_FIELD_ON = 1, TRACE_FIELD_OFF, TRACE_SELECTED, TRACE_RX,
-    TRACE_RESULT, TRACE_TX_RETURN, TRACE_TX_END, TRACE_ERROR, TRACE_ARM,
-};
-
-static inline void trace_u32(uint8_t *p, uint32_t n) {
-    p[0] = n;
-    p[1] = n >> 8;
-    p[2] = n >> 16;
-    p[3] = n >> 24;
-}
-
-static void trace_event(uint8_t event, uint32_t value, size_t len,
-    uint8_t first, uint8_t second) {
-    if (!trace_enabled) {
-        return;
-    }
-    // Idle polling can produce hundreds of FIELD/SELECT/ARM events and
-    // overwrite a short transaction. Keep the first idle cycle, then only
-    // log protocol traffic, errors, failed RX rearm and session boundaries
-    // following traffic. RX/RESULT/TX are always retained.
-    bool boundary = event == TRACE_FIELD_ON || event == TRACE_FIELD_OFF
-        || event == TRACE_SELECTED;
-    bool idle = boundary || (event == TRACE_ARM && value == NRFX_SUCCESS);
-    if (event == TRACE_RX || event == TRACE_ERROR) {
-        trace_session_rx = true;
-    }
-    bool keep = !idle || trace_count < 4 || trace_session_rx || compat.pending;
-    if (boundary) {
-        trace_session_rx = false;
-    }
-    if (!keep) {
-        return;
-    }
-    uint8_t *rec = trace_records[trace_next];
-    trace_next = (trace_next + 1) % NFC_TRACE_COUNT;
-    if (trace_count < NFC_TRACE_COUNT) {
-        trace_count++;
-    }
-    rec[0] = event;
-    rec[1] = (selected ? 1 : 0) | (compat.pending ? 2 : 0) | (field ? 4 : 0);
-    rec[2] = len;
-    rec[3] = first;
-    rec[4] = second;
-    rec[5] = rec[6] = rec[7] = 0;
-    trace_u32(rec + 8, value);
-    trace_u32(rec + 12, NRF_RTC1->COUNTER);
-}
-
 static bool clock_requested;
 static bool custom_uid;
 static uint8_t configured_uid[T2T_UID_SIZE];
@@ -128,8 +69,7 @@ static inline void standard_tx_frame(void) {
 static void arm_rx(void) {
     standard_tx_frame();
     const nrfx_nfct_data_desc_t desc = { .p_data = rx, .data_size = sizeof(rx) };
-    uint32_t rc = nrfx_nfct_rx(&desc);
-    trace_event(TRACE_ARM, rc, 0, 0, 0);
+    (void)nrfx_nfct_rx(&desc);
 }
 
 static void on_nfc(const nrfx_nfct_evt_t *event) {
@@ -138,7 +78,6 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
     }
     switch (event->evt_id) {
         case NRFX_NFCT_EVT_FIELD_DETECTED:
-            trace_event(TRACE_FIELD_ON, 0, 0, 0, 0);
             field = true;
             selected = false;
             compat.pending = false;
@@ -146,7 +85,6 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             nrfx_nfct_state_force(NRFX_NFCT_STATE_ACTIVATED);
             break;
         case NRFX_NFCT_EVT_FIELD_LOST:
-            trace_event(TRACE_FIELD_OFF, 0, 0, 0, 0);
             field = false;
             selected = false;
             compat.pending = false;
@@ -155,7 +93,6 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             nrfx_nfct_state_force(NRFX_NFCT_STATE_SENSING);
             break;
         case NRFX_NFCT_EVT_SELECTED:
-            trace_event(TRACE_SELECTED, 0, 0, 0, 0);
             selected = true;
             compat.pending = false;
             note_access(mp_hal_ticks_ms());
@@ -163,8 +100,6 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             break;
         case NRFX_NFCT_EVT_RX_FRAMEEND: {
             const nrfx_nfct_data_desc_t *data = &event->params.rx_frameend.rx_data;
-            trace_event(TRACE_RX, event->params.rx_frameend.rx_status,
-                data->data_size, data->data_size ? rx[0] : 0, data->data_size > 1 ? rx[1] : 0);
             if (!selected) {
                 break;
             }
@@ -190,12 +125,10 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
                 data_changed = true;
             }
             __set_PRIMASK(mask);
-            trace_event(TRACE_RESULT, result, data->data_size, changed, 0);
             if (result == T2T_READ) {
                 standard_tx_frame();
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = sizeof(tx) };
                 uint32_t rc = nrfx_nfct_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);
-                trace_event(TRACE_TX_RETURN, rc, 16, tx[0], tx[1]);
                 if (rc != NRFX_SUCCESS) {
                     arm_rx();
                 }
@@ -206,7 +139,6 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
                 tx[0] = (uint8_t)result;
                 const nrfx_nfct_data_desc_t response = { .p_data = tx, .data_size = 4 };
                 uint32_t rc = nrfx_nfct_bits_tx(&response, NRF_NFCT_FRAME_DELAY_MODE_WINDOWGRID);
-                trace_event(TRACE_TX_RETURN, rc, 4, tx[0], 0);
                 if (rc != NRFX_SUCCESS) {
                     compat.pending = false;
                     arm_rx();
@@ -215,14 +147,12 @@ static void on_nfc(const nrfx_nfct_evt_t *event) {
             break;
         }
         case NRFX_NFCT_EVT_ERROR:
-            trace_event(TRACE_ERROR, 0, 0, 0, 0);
             compat.pending = false;
             if (selected) {
                 arm_rx();
             }
             break;
         case NRFX_NFCT_EVT_TX_FRAMEEND:
-            trace_event(TRACE_TX_END, 0, 0, 0, 0);
             if (selected) {
                 arm_rx();
             }
@@ -260,9 +190,6 @@ void hy0020_nfc_reset(void) {
     custom_uid = false;
     writable = false;
     data_changed = false;
-    trace_enabled = false;
-    trace_count = trace_next = 0;
-    trace_session_rx = false;
 }
 
 static void require_nfc_pins(void) {
@@ -510,31 +437,6 @@ static mp_obj_t nfc_data_changed(size_t n_args, const mp_obj_t *args) {
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(nfc_data_changed_obj, 0, 1, nfc_data_changed);
 
-// debug_trace(True) clears/enables capture, debug_trace() returns ordered
-// binary records and disables capture. Both are stopped-only.
-static mp_obj_t nfc_debug_trace(size_t n_args, const mp_obj_t *args) {
-    if (active) {
-        mp_raise_OSError(MP_EBUSY);
-    }
-    if (n_args) {
-        trace_enabled = mp_obj_is_true(args[0]);
-        if (trace_enabled) {
-            trace_count = trace_next = 0;
-            trace_session_rx = false;
-        }
-        return mp_const_none;
-    }
-    trace_enabled = false;
-    uint8_t snapshot[NFC_TRACE_COUNT * NFC_TRACE_SIZE];
-    uint32_t first = (trace_next + NFC_TRACE_COUNT - trace_count) % NFC_TRACE_COUNT;
-    for (uint32_t i = 0; i < trace_count; ++i) {
-        memcpy(snapshot + i * NFC_TRACE_SIZE,
-            trace_records[(first + i) % NFC_TRACE_COUNT], NFC_TRACE_SIZE);
-    }
-    return mp_obj_new_bytes(snapshot, trace_count * NFC_TRACE_SIZE);
-}
-static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(nfc_debug_trace_obj, 0, 1, nfc_debug_trace);
-
 static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR___name__), MP_ROM_QSTR(MP_QSTR_nfc) },
     { MP_ROM_QSTR(MP_QSTR_init), MP_ROM_PTR(&nfc_init_obj) },
@@ -543,7 +445,6 @@ static const mp_rom_map_elem_t nfc_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_set_ndef), MP_ROM_PTR(&nfc_set_ndef_obj) },
     { MP_ROM_QSTR(MP_QSTR_start), MP_ROM_PTR(&nfc_start_obj) },
     { MP_ROM_QSTR(MP_QSTR_stop), MP_ROM_PTR(&nfc_stop_obj) },
-    { MP_ROM_QSTR(MP_QSTR_debug_trace), MP_ROM_PTR(&nfc_debug_trace_obj) },
     { MP_ROM_QSTR(MP_QSTR_busy), MP_ROM_PTR(&nfc_busy_obj) },
     { MP_ROM_QSTR(MP_QSTR_read), MP_ROM_PTR(&nfc_read_obj) },
     { MP_ROM_QSTR(MP_QSTR_write), MP_ROM_PTR(&nfc_write_obj) },

@@ -7,8 +7,8 @@ index bb3bcec..2524a58 100644
      #endif
  
 +    #if HY0020_NFC
-+    extern void hy0020_nfc_stop(void);
-+    hy0020_nfc_stop();
++    extern void hy0020_nfc_reset(void);
++    hy0020_nfc_reset();
 +    #endif
 +
      mp_deinit();
@@ -109,3 +109,20 @@ diff --git a/ports/nrf/modules/machine/modmachine.c b/ports/nrf/modules/machine/
  
  static uint32_t reset_cause;
  
+diff --git a/ports/nrf/mphalport.c b/ports/nrf/mphalport.c
+--- a/ports/nrf/mphalport.c
++++ b/ports/nrf/mphalport.c
+@@ -132,6 +132,13 @@ static void rtc_irq_time(nrfx_rtc_int_type_t event) {
+     // irq handler for overflow
+     if (event == NRFX_RTC_INT_OVERFLOW) {
+         rtc_overflows += 1;
++        #if HY0020_NFC
++        // Already in the RTC IRQ: account for this overflow directly rather
++        // than calling mp_hal_ticks_ms() from its own interrupt context.
++        extern void hy0020_nfc_rtc_overflow(uint32_t now);
++        uint32_t counter = rtc1.p_reg->COUNTER;
++        hy0020_nfc_rtc_overflow((rtc_overflows << 9) * 1000 + counter * 125 / 4096);
++        #endif
+     }
+     // irq handler for wakeup from WFI (~1msec)
+     if (event == NRFX_RTC_INT_COMPARE0) {
